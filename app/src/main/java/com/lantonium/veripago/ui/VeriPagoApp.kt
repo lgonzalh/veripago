@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -98,6 +97,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -114,7 +114,11 @@ import com.lantonium.veripago.ui.components.AppSegmentedSelector
 import com.lantonium.veripago.ui.components.VeriFixedTextField
 import com.lantonium.veripago.ui.components.VeriFixedSelector
 import com.lantonium.veripago.ui.components.SegmentOption
+import com.lantonium.veripago.ui.components.VeriCompactAction
+import com.lantonium.veripago.ui.components.VeriSmartAccordion
 import com.lantonium.veripago.ui.theme.DesignTokens
+import com.lantonium.veripago.ui.theme.VeriDimens
+import com.lantonium.veripago.ui.theme.VeriType
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.CustomCredential
@@ -668,7 +672,7 @@ private fun LandingScreen(modifier: Modifier, configured: Boolean, error: String
         Column(Modifier.weight(1f).padding(horizontal = 24.dp).padding(top = 34.dp), verticalArrangement = Arrangement.Center) {
             Text("COBRA DIRECTO. CONFIRMA AL INSTANTE.", color = Green, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
             Spacer(Modifier.height(16.dp))
-            Text("El pago llega.\nVeriPago lo confirma en voz alta.", color = Navy, fontSize = DesignTokens.bodyText, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+            Text("El pago llega.\nVeriPago lo confirma en voz alta.", color = Navy, fontSize = VeriType.ScreenTitle, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(13.dp))
             Text("Muestra tu QR, o envía un link por Whatsapp y recibe en Nequi, Daviplata o Bre-B para verificar el pago de cada pedido desde un solo lugar.", color = Muted, fontSize = DesignTokens.bodyText, lineHeight = 20.sp)
             Spacer(Modifier.height(24.dp))
@@ -939,8 +943,7 @@ private fun MerchantScreen(
     onError: (String) -> Unit,
 ) {
     val isDemo = isDemoMerchant(profile)
-    var chargeLines by remember(profile.uid) { mutableStateOf(listOf(ChargeDraftLine())) }
-    var productMenuLineId by remember { mutableStateOf("") }
+    var chargeLines by remember(profile.uid) { mutableStateOf(emptyList<ChargeDraftLine>()) }
     var busy by remember { mutableStateOf(false) }
     var qrState by remember { mutableStateOf<Triple<AndroidPaymentMethod, String, Long>?>(null) }
     var demoSharePreview by remember { mutableStateOf<String?>(null) }
@@ -951,6 +954,7 @@ private fun MerchantScreen(
     var latestOrders by remember { mutableStateOf<List<OrderEntity>>(emptyList()) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val installedWalletApps = remember(profile.uid) { detectInstalledWalletApps(context) }
     var perProductAdjustment by remember(profile.uid) { mutableStateOf(MerchantAdjustment()) }
     var perOrderAdjustment by remember(profile.uid) { mutableStateOf(MerchantAdjustment()) }
@@ -992,17 +996,18 @@ private fun MerchantScreen(
         chargeLines = chargeLines.map { if (it.id == id) update(it) else it }
     }
     val keyboardVisible = rememberKeyboardVisible()
-    var activeChargeLineId by rememberSaveable(profile.uid) { mutableStateOf("") }
     var addProductMenuOpen by remember { mutableStateOf(false) }
-    val activeLine = chargeLines.firstOrNull { it.id == activeChargeLineId } ?: chargeLines.firstOrNull()
+    var chargeDetailsExpanded by rememberSaveable(profile.uid) { mutableStateOf(false) }
+    val chargeSummary = if (chargeLines.isEmpty()) "Sin productos" else {
+        val firstName = chargeLines.first().name
+        val restCount = chargeLines.size - 1
+        val shortName = if (firstName.length > 12) "${firstName.take(12)}…" else firstName
+        "${chargeLines.size} producto${if (chargeLines.size == 1) "" else "s"} · $shortName${if (restCount > 0) " +$restCount" else ""}"
+    }
     val selectedPaymentMethod = configuredPaymentMethods.find { it.provider == selectedPaymentProvider }
         ?.takeIf { isWalletProviderAvailable(it.provider, installedWalletApps) }
     val visibleOrders = if (isDemo) demoOrders else latestOrders
     val compactCharge = keyboardVisible
-
-    LaunchedEffect(chargeLines, activeChargeLineId) {
-        if (chargeLines.isNotEmpty() && chargeLines.none { it.id == activeChargeLineId }) activeChargeLineId = chargeLines.first().id
-    }
 
     Column(
         modifier = Modifier.fillMaxSize().background(Color(0xFFF5F7FA)).imePadding()
@@ -1011,7 +1016,7 @@ private fun MerchantScreen(
     ) {
         if (!compactCharge) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Tu negocio, en orden.", color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("Tu negocio, en orden.", color = Navy, fontSize = VeriType.ScreenTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("Cobra y verifica cada pedido.", color = Muted, fontSize = DesignTokens.bodyText, maxLines = 1)
                 Text("${visibleOrders.count { it.paymentStatus.startsWith("VERIFIED") }} verificados · ${visibleOrders.count { it.paymentStatus == "PENDING" }} pendientes", color = Muted, fontSize = DesignTokens.bodyText, maxLines = 1)
             }
@@ -1039,77 +1044,58 @@ private fun MerchantScreen(
                         Icon(Icons.Default.Storefront, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)); Text("Abrir Productos", fontSize = DesignTokens.bodyText, maxLines = 1)
                     }
                 } else {
-                    val chosenLines = chargeLines.filter { it.catalogProductId?.isNotBlank() == true }
-                    if (chosenLines.size > 1 && !compactCharge) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            chosenLines.forEachIndexed { index, line ->
-                                val selected = line.id == activeLine?.id
-                                if (selected) AppButton(onClick = { activeChargeLineId = line.id }) {
-                                    Text("${index + 1}. ${line.name} ×${line.quantityText}", fontSize = DesignTokens.bodyText, maxLines = 1)
-                                } else AppOutlinedButton(onClick = { activeChargeLineId = line.id }) {
-                                    Text("${index + 1}. ${line.name} ×${line.quantityText}", fontSize = DesignTokens.bodyText, maxLines = 1)
+                    VeriSmartAccordion(
+                        title = "Pedido",
+                        summary = chargeSummary,
+                        value = formatCop(amount),
+                        valueFontSize = VeriType.Total,
+                        expanded = chargeDetailsExpanded,
+                        onExpandedChange = {
+                            if (it) keyboardController?.hide()
+                            chargeDetailsExpanded = it
+                        },
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (chargeLines.isEmpty()) {
+                                Text("Agrega productos del catálogo al pedido.", color = Muted, fontSize = VeriType.Supporting, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            } else {
+                                Column(
+                                    Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    chargeLines.forEach { line ->
+                                        val quantity = (line.quantityText.toIntOrNull() ?: 1).coerceIn(1, 100)
+                                        Row(
+                                            Modifier.fillMaxWidth().height(VeriDimens.ItemRowHeight),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Text(line.name, modifier = Modifier.weight(1f), color = Navy, fontSize = VeriType.Operational, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            VeriCompactAction("−", "Disminuir ${line.name}", { if (quantity > 1) updateChargeLine(line.id) { it.copy(quantityText = (quantity - 1).toString()) } }, enabled = quantity > 1)
+                                            Text(quantity.toString(), modifier = Modifier.width(18.dp), color = Navy, fontSize = VeriType.Operational, textAlign = TextAlign.Center, maxLines = 1)
+                                            VeriCompactAction("+", "Aumentar ${line.name}", { if (quantity < 100) updateChargeLine(line.id) { it.copy(quantityText = (quantity + 1).toString()) } }, enabled = quantity < 100)
+                                            VeriCompactAction("×", "Quitar ${line.name}", { if (chargeLines.size > 1) chargeLines = chargeLines.filterNot { it.id == line.id } }, enabled = chargeLines.size > 1)
+                                        }
+                                    }
+                                }
+                            }
+                            Box {
+                                AppOutlinedButton(enabled = chargeLines.size < 50, onClick = { addProductMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("+ Agregar producto", fontSize = VeriType.Operational, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                DropdownMenu(expanded = addProductMenuOpen, onDismissRequest = { addProductMenuOpen = false }) {
+                                    catalogProducts.forEach { product ->
+                                        DropdownMenuItem(
+                                            text = { Text(product.name, color = Navy, fontSize = VeriType.Operational, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            onClick = {
+                                                chargeLines = chargeLines + ChargeDraftLine(name = product.name, unitPriceText = product.priceWithVat.toString(), catalogProductId = product.id)
+                                                addProductMenuOpen = false
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                    activeLine?.let { line ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(Modifier.weight(1f)) {
-                                VeriFixedSelector(
-                                    value = line.name,
-                                    options = catalogProducts,
-                                    optionText = { it.name },
-                                    onSelected = { product ->
-                                        updateChargeLine(line.id) { it.copy(name = product.name, unitPriceText = product.priceWithVat.toString(), catalogProductId = product.id) }
-                                    },
-                                    label = "Producto",
-                                    placeholder = "Selecciona un producto",
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                            VeriFixedTextField(
-                                value = line.quantityText,
-                                onValueChange = { value -> updateChargeLine(line.id) { it.copy(quantityText = value.filter(Char::isDigit).take(3)) } },
-                                label = "Cantidad",
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.width(100.dp),
-                            )
-                            if (chargeLines.size > 1) AppOutlinedButton(onClick = { chargeLines = chargeLines.filterNot { it.id == line.id } }, modifier = Modifier.size(52.dp)) {
-                                Text("×", color = Muted, fontSize = DesignTokens.bodyText, maxLines = 1)
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("${formatCop(line.unitPriceText.toLongOrNull() ?: 0L)} c/u", color = Muted, fontSize = DesignTokens.bodyText)
-                            val lineTotal = adjustedUnitPrice(line.unitPriceText.toLongOrNull() ?: 0L, perProductAdjustment) * (line.quantityText.toIntOrNull()?.coerceIn(1, 100) ?: 1)
-                            Text("Subtotal ${formatCop(lineTotal)}", color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                    Box {
-                        AppOutlinedButton(
-                            enabled = chargeLines.size < 50,
-                            onClick = { addProductMenuOpen = true },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("＋ Agregar producto del catálogo", fontSize = DesignTokens.bodyText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        DropdownMenu(expanded = addProductMenuOpen, onDismissRequest = { addProductMenuOpen = false }) {
-                            catalogProducts.forEach { product ->
-                                DropdownMenuItem(
-                                    text = { Text(product.name, color = Navy, fontSize = DesignTokens.bodyText) },
-                                    onClick = {
-                                        val newLine = ChargeDraftLine(name = product.name, unitPriceText = product.priceWithVat.toString(), catalogProductId = product.id)
-                                        chargeLines = chargeLines + newLine
-                                        activeChargeLineId = newLine.id
-                                        addProductMenuOpen = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Total", color = Muted, fontSize = DesignTokens.bodyText)
-                        Text(formatCop(amount), color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         (listOf("NEQUI", "DAVIPLATA", "BRE_B") + if (configuredPaymentMethods.any { it.provider == "OTHER" }) listOf("OTHER") else emptyList()).forEach { provider ->
@@ -1259,6 +1245,7 @@ private fun MerchantCatalogScreen(
     val isDemo = isDemoMerchant(profile)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val productRepository = remember { MerchantProductRepository() }
     val adjustmentRepository = remember { MerchantSettingsRepository() }
     var catalogName by rememberSaveable(profile.uid) { mutableStateOf("") }
@@ -1280,9 +1267,15 @@ private fun MerchantCatalogScreen(
     var perOrderValueDraft by rememberSaveable(profile.uid) { mutableStateOf("") }
     var savingAdjustments by remember { mutableStateOf(false) }
     var adjustmentMessage by remember { mutableStateOf("") }
+    var adjustmentAccordionExpanded by rememberSaveable(profile.uid) { mutableStateOf(false) }
     val enteredPrice = catalogPrice.toLongOrNull() ?: 0L
     val vatRate = parseVatRate(catalogVatRate)
     val pricing = calculateProductPricing(enteredPrice, vatRate ?: 0.0, catalogPriceIncludesVat)
+    val activeAdjustmentSummaries = buildList {
+        if (perProductEnabledDraft) add("Por producto · ${if (perProductModeDraft == "FIXED") formatCop(perProductValueDraft.toDoubleOrNull()?.toLong() ?: 0L) else "${perProductValueDraft}%"}")
+        if (perOrderEnabledDraft) add("Por pedido · ${if (perOrderModeDraft == "FIXED") formatCop(perOrderValueDraft.toDoubleOrNull()?.toLong() ?: 0L) else "${perOrderValueDraft}%"}")
+    }
+    val adjustmentSummary = activeAdjustmentSummaries.joinToString(" + ").ifBlank { "Sin ajustes" }
 
     LaunchedEffect(profile.uid, isDemo) {
         if (isDemo) return@LaunchedEffect
@@ -1309,7 +1302,7 @@ private fun MerchantCatalogScreen(
         verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else DesignTokens.DenseSectionSpacing),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Productos", modifier = Modifier.weight(1f), color = Navy, fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text("Productos", modifier = Modifier.weight(1f), color = Navy, fontSize = VeriType.ScreenTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             AppOutlinedButton(
                 onClick = { showProducts = true },
                 compact = compact,
@@ -1393,13 +1386,20 @@ private fun MerchantCatalogScreen(
                 if (catalogMessage.isNotBlank()) Text(catalogMessage, color = if (catalogMessage.startsWith("No se pudo") || catalogMessage.startsWith("El IVA")) Color(0xFFB54743) else Green, fontSize = DesignTokens.bodyText, maxLines = 1)
             }
         }
-        AppCard {
-            Column(Modifier.fillMaxWidth().padding(if (compact) 4.dp else DesignTokens.CompactCardPadding), verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else DesignTokens.DenseSectionSpacing)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ajustes del negocio", modifier = Modifier.weight(1f), color = Navy, fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText, fontWeight = FontWeight.Bold, maxLines = 1)
+        VeriSmartAccordion(
+            title = "Ajustes del negocio",
+            summary = adjustmentSummary,
+            expanded = adjustmentAccordionExpanded,
+            onExpandedChange = {
+                if (it) keyboardController?.hide()
+                adjustmentAccordionExpanded = it
+            },
+        ) {
+            AppCard {
+                Column(Modifier.fillMaxWidth().padding(DesignTokens.CompactCardPadding), verticalArrangement = Arrangement.spacedBy(DesignTokens.DenseSectionSpacing)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     AppButton(
                         enabled = !savingAdjustments,
-                        compact = compact,
                         onClick = {
                             scope.launch {
                                 savingAdjustments = true
@@ -1424,18 +1424,19 @@ private fun MerchantCatalogScreen(
                             }
                         },
                         modifier = Modifier,
-                    ) { Text(if (savingAdjustments) "…" else "Guardar", fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText) }
-                }
-                if (!compact) Text("Ajuste interno sumado al total", color = Muted, fontSize = DesignTokens.fieldLabel, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Color(0xFFF7F9FC)).padding(6.dp)) {
-                        AdjustmentEditor("Por producto", perProductEnabledDraft, { perProductEnabledDraft = it }, perProductModeDraft, { perProductModeDraft = it }, perProductValueDraft, { perProductValueDraft = it }, compact)
+                    ) { Text(if (savingAdjustments) "Guardando…" else "Guardar ajustes", fontSize = VeriType.Operational, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Color(0xFFF7F9FC)).padding(6.dp)) {
-                        AdjustmentEditor("Por pedido", perOrderEnabledDraft, { perOrderEnabledDraft = it }, perOrderModeDraft, { perOrderModeDraft = it }, perOrderValueDraft, { perOrderValueDraft = it }, compact)
+                    Text("Ajuste interno sumado al total", color = Muted, fontSize = VeriType.Supporting, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Color(0xFFF7F9FC)).padding(4.dp)) {
+                            AdjustmentEditor("Por producto", perProductEnabledDraft, { perProductEnabledDraft = it }, perProductModeDraft, { perProductModeDraft = it }, perProductValueDraft, { perProductValueDraft = it }, compact)
+                        }
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Color(0xFFF7F9FC)).padding(4.dp)) {
+                            AdjustmentEditor("Por pedido", perOrderEnabledDraft, { perOrderEnabledDraft = it }, perOrderModeDraft, { perOrderModeDraft = it }, perOrderValueDraft, { perOrderValueDraft = it }, compact)
+                        }
                     }
+                    if (adjustmentMessage.isNotBlank()) Text(adjustmentMessage, color = if (adjustmentMessage.startsWith("No se")) Color(0xFFB54743) else Green, fontSize = VeriType.Supporting, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (adjustmentMessage.isNotBlank()) Text(adjustmentMessage, color = if (adjustmentMessage.startsWith("No se")) Color(0xFFB54743) else Green, fontSize = DesignTokens.bodyText, maxLines = 2)
             }
         }
     }
@@ -1735,7 +1736,7 @@ private fun OrdersScreen(profile: UserProfile, demoOrders: List<OrderEntity>, on
     Column(Modifier.fillMaxSize().background(Color(0xFFF5F7FA)).padding(18.dp)) {
         if (isDemo) DemoNotice()
         Text("PEDIDOS Y ENTREGAS", color = Color(0xFF3473CC), fontSize = DesignTokens.bodyText, letterSpacing = 1.1.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(5.dp)); Text("Trazabilidad", color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(5.dp)); Text("Trazabilidad", color = Navy, fontSize = VeriType.ScreenTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(13.dp))
         if (orders.isEmpty()) EmptyCard("Tus pedidos aparecerán aquí cuando se sincronicen.")
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {

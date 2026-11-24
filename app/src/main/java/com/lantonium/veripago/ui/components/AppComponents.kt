@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lantonium.veripago.ui.theme.DesignTokens
 import com.lantonium.veripago.ui.theme.VeriPagoShapes
+import com.lantonium.veripago.ui.theme.VeriType
 
 @Composable
 fun AppCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
@@ -77,8 +78,8 @@ fun VeriNotchedContainer(
             label,
             modifier = Modifier.align(Alignment.TopStart).offset(x = 12.dp).background(surfaceColor).padding(horizontal = 4.dp),
             style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = if (compact) DesignTokens.CompactFieldLabel else DesignTokens.fieldLabel,
-                lineHeight = 16.sp,
+                fontSize = VeriType.Label,
+                lineHeight = 13.sp,
                 platformStyle = PlatformTextStyle(includeFontPadding = true),
             ),
             color = labelColor,
@@ -119,8 +120,8 @@ fun AppTextField(
                 keyboardOptions = keyboardOptions,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText,
-                    lineHeight = if (compact) 17.sp else 20.sp,
+                    fontSize = VeriType.Operational,
+                    lineHeight = 17.sp,
                     platformStyle = PlatformTextStyle(includeFontPadding = true),
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -130,8 +131,8 @@ fun AppTextField(
                             Text(
                                 placeholder,
                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText,
-                                    lineHeight = if (compact) 17.sp else 20.sp,
+                                    fontSize = VeriType.Operational,
+                                    lineHeight = 17.sp,
                                     platformStyle = PlatformTextStyle(includeFontPadding = true),
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -147,8 +148,8 @@ fun AppTextField(
                 value,
                 modifier = Modifier.fillMaxWidth().background(surface),
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText,
-                    lineHeight = if (compact) 17.sp else 20.sp,
+                    fontSize = VeriType.Operational,
+                    lineHeight = 17.sp,
                     platformStyle = PlatformTextStyle(includeFontPadding = true),
                 ),
                 color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,

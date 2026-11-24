@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lantonium.veripago.R
 import com.lantonium.veripago.util.VersionHelper
+import com.lantonium.veripago.ui.theme.VeriType
 
 private val AboutNavy = Color(0xFF0C2442)
 private val AboutMuted = Color(0xFF758398)
@@ -70,7 +71,7 @@ fun AboutScreen() {
             .windowInsetsPadding(WindowInsets.navigationBars),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("ACERCA DE", color = AboutBlue, fontSize = 15.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
+        Text("ACERCA DE", color = AboutBlue, fontSize = VeriType.Label, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         Spacer(Modifier.height(16.dp))
         Image(
             painter = painterResource(R.drawable.luis),
