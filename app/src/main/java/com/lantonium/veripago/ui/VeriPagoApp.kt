@@ -88,6 +88,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -213,6 +214,23 @@ internal data class ChargeDraftLine(
     val unitPriceText: String = "",
     val quantityText: String = "1",
     val catalogProductId: String? = null,
+)
+
+private val chargeDraftLinesSaver = listSaver<List<ChargeDraftLine>, String>(
+    save = { lines -> lines.flatMap { line ->
+        listOf(line.id, line.name, line.unitPriceText, line.quantityText, line.catalogProductId.orEmpty())
+    } },
+    restore = { values ->
+        if (values.size % 5 != 0) emptyList() else values.chunked(5).map { fields ->
+            ChargeDraftLine(
+                id = fields[0],
+                name = fields[1],
+                unitPriceText = fields[2],
+                quantityText = fields[3],
+                catalogProductId = fields[4].takeIf(String::isNotEmpty),
+            )
+        }
+    },
 )
 
 internal data class ProductPriceBreakdown(val beforeVat: Long, val vatAmount: Long, val withVat: Long)
@@ -986,7 +1004,9 @@ private fun MerchantScreen(
     onError: (String) -> Unit,
 ) {
     val isDemo = isDemoMerchant(profile)
-    var chargeLines by remember(profile.uid) { mutableStateOf(emptyList<ChargeDraftLine>()) }
+    var chargeLines by rememberSaveable(profile.uid, stateSaver = chargeDraftLinesSaver) {
+        mutableStateOf(emptyList<ChargeDraftLine>())
+    }
     var busy by remember { mutableStateOf(false) }
     var qrState by remember { mutableStateOf<Triple<AndroidPaymentMethod, String, Long>?>(null) }
     var demoSharePreview by remember { mutableStateOf<String?>(null) }
