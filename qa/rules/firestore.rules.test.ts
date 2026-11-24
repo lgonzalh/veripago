@@ -145,7 +145,9 @@ describe('Firestore security rules', () => {
     const contact = doc(merchant, 'users', 'merchant-contact-1', 'settings', 'contact')
     await assertSucceeds(setDoc(contact, { whatsappNumber: '+573001234567', updatedAt: serverTimestamp() }))
     await assertSucceeds(getDoc(contact))
+    await assertSucceeds(getDocs(collection(merchant, 'users', 'merchant-contact-1', 'settings')))
     await assertFails(getDoc(doc(merchant, 'users', 'merchant-contact-2', 'settings', 'contact')))
+    await assertFails(getDocs(collection(merchant, 'users', 'merchant-contact-2', 'settings')))
     await assertFails(setDoc(doc(merchant, 'users', 'merchant-contact-2', 'settings', 'contact'), {
       whatsappNumber: '+573001234567',
       updatedAt: serverTimestamp(),

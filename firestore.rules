@@ -170,8 +170,9 @@ service cloud.firestore {
 
       match /settings/{settingId} {
         // Merchant contact details stay private to their own account.
-        allow get: if signedInWithGoogle() && request.auth.uid == uid;
-        allow list: if false;
+        // The merchant app listens to this private collection to mirror remote settings into SQLite.
+        // A user can only read settings below their own account path.
+        allow get, list: if signedInWithGoogle() && request.auth.uid == uid;
         allow create, update: if (
           settingId == 'contact'
           && isMerchant(uid)
