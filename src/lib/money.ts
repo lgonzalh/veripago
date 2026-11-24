@@ -75,6 +75,19 @@ export function calculateProductPricing(enteredPrice: number, vatRate: number, i
   return { priceWithoutVat: enteredPrice, vatAmount, priceWithVat: enteredPrice + vatAmount }
 }
 
+export function calculateMerchantTotal(
+  items: Array<{ unitPrice: number; qty: number }>,
+  adjustments: { perProduct: { enabled: boolean; mode: 'FIXED' | 'PERCENT'; value: number }; perOrder: { enabled: boolean; mode: 'FIXED' | 'PERCENT'; value: number } },
+) {
+  const subtotal = calculateOrderTotal(items.map(({ unitPrice, qty }) => ({ unitPrice: unitPrice + adjustmentAmount(unitPrice, adjustments.perProduct), qty })))
+  return subtotal + adjustmentAmount(subtotal, adjustments.perOrder)
+}
+
+function adjustmentAmount(base: number, adjustment: { enabled: boolean; mode: 'FIXED' | 'PERCENT'; value: number }) {
+  if (!adjustment.enabled || base <= 0) return 0
+  return adjustment.mode === 'PERCENT' ? Math.round(base * adjustment.value / 100) : adjustment.value
+}
+
 export const formatCOP = (amount: number) =>
   `$ ${new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 }).format(amount)}`
 

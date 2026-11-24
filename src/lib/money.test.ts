@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calculateExpression, calculateOrderTotal, calculateProductPricing, formatCOP } from './money'
+import { calculateExpression, calculateMerchantTotal, calculateOrderTotal, calculateProductPricing, formatCOP } from './money'
 import { normalizeCopAmount, parseNotification } from './bankParser'
 
 describe('order calculator', () => {
@@ -39,6 +39,22 @@ describe('merchant catalog pricing', () => {
   it('rejects invalid VAT rates and prices', () => {
     expect(() => calculateProductPricing(-1, 19, false)).toThrow('Precio inválido')
     expect(() => calculateProductPricing(1000, 101, false)).toThrow('IVA inválido')
+  })
+})
+
+describe('merchant adjustments', () => {
+  it('applies a fixed per-product adjustment and percentage per-order adjustment', () => {
+    expect(calculateMerchantTotal([{ unitPrice: 1000, qty: 2 }, { unitPrice: 500, qty: 1 }], {
+      perProduct: { enabled: true, mode: 'FIXED', value: 100 },
+      perOrder: { enabled: true, mode: 'PERCENT', value: 10 },
+    })).toBe(3080)
+  })
+
+  it('leaves totals unchanged when both adjustments are disabled', () => {
+    expect(calculateMerchantTotal([{ unitPrice: 11900, qty: 2 }], {
+      perProduct: { enabled: false, mode: 'FIXED', value: 500 },
+      perOrder: { enabled: false, mode: 'PERCENT', value: 10 },
+    })).toBe(23800)
   })
 })
 
