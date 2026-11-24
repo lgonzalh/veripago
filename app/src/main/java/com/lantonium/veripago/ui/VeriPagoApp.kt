@@ -1303,7 +1303,7 @@ private fun MerchantCatalogScreen(
     Column(
         modifier = Modifier.fillMaxSize().background(Color(0xFFF5F7FA)).imePadding()
             .padding(horizontal = 10.dp, vertical = if (compact) 2.dp else 6.dp),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
+        verticalArrangement = Arrangement.spacedBy(DesignTokens.DenseSectionSpacing),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Productos", modifier = Modifier.weight(1f), color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -1324,7 +1324,7 @@ private fun MerchantCatalogScreen(
             overflow = TextOverflow.Ellipsis,
         )
         AppCard {
-            Column(Modifier.fillMaxWidth().padding(if (compact) 7.dp else 9.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp)) {
+            Column(Modifier.fillMaxWidth().padding(if (compact) DesignTokens.CompactCardPadding else DesignTokens.DenseCardPadding), verticalArrangement = Arrangement.spacedBy(DesignTokens.DenseSectionSpacing)) {
                 Text(if (editingProductId.isBlank()) "Crear producto" else "Editar producto", color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold)
                 VeriFixedTextField(catalogName, { catalogName = it.take(100) }, label = "Nombre del producto", modifier = Modifier.fillMaxWidth().then(rememberKeepFocusedFieldVisible()))
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -1338,9 +1338,9 @@ private fun MerchantCatalogScreen(
                 }
                 if (!compact) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     listOf("Sin IVA" to pricing.beforeVat, "IVA" to pricing.vatAmount, "Con IVA" to pricing.withVat).forEach { (label, value) ->
-                        Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF5F7FA)).padding(horizontal = 6.dp, vertical = 5.dp)) {
-                            Text(label, color = Muted, fontSize = DesignTokens.bodyText, maxLines = 1)
-                            Text(formatCop(value), color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(label, color = Muted, fontSize = DesignTokens.fieldLabel, maxLines = 1)
+                            Text(formatCop(value), color = Navy, fontSize = DesignTokens.SummaryValue, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
                 }
@@ -1390,7 +1390,7 @@ private fun MerchantCatalogScreen(
         }
         if (!compact) {
         AppCard {
-            Column(Modifier.fillMaxWidth().padding(if (compact) 8.dp else 10.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp)) {
+            Column(Modifier.fillMaxWidth().padding(DesignTokens.CompactCardPadding), verticalArrangement = Arrangement.spacedBy(DesignTokens.DenseSectionSpacing)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Ajustes del negocio", modifier = Modifier.weight(1f), color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold, maxLines = 1)
                     AppButton(
