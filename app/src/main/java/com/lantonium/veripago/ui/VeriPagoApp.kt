@@ -432,7 +432,7 @@ fun VeriPagoApp(activity: Activity) {
         topBar = {
             if (!loading && !(keyboardVisible && currentRoute in setOf("inicio", "catalogo", "perfil"))) TopAppBar(
                 navigationIcon = {
-                    if (!loading && currentRoute in setOf("acerca", "perfil")) IconButton(onClick = { nav.popBackStack() }) {
+                    if (!loading && currentRoute == "acerca") IconButton(onClick = { nav.popBackStack() }) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Volver")
                     }
                 },
