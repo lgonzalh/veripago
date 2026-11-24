@@ -886,17 +886,19 @@ private fun AdjustmentEditor(
     onModeChange: (String) -> Unit,
     value: String,
     onValueChange: (String) -> Unit,
+    compact: Boolean = false,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = enabled, onCheckedChange = onEnabledChange, modifier = Modifier.size(28.dp))
+            Checkbox(checked = enabled, onCheckedChange = onEnabledChange, modifier = Modifier.size(if (compact) 24.dp else 28.dp))
             Spacer(Modifier.width(3.dp))
-            Text(title, color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(title, color = Navy, fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
         AppSegmentedSelector(
             options = listOf(SegmentOption("FIXED", "\$"), SegmentOption("PERCENT", "%")),
             selected = mode,
             onSelected = onModeChange,
+            compact = compact,
         )
         VeriFixedTextField(
             value = value,
@@ -905,6 +907,7 @@ private fun AdjustmentEditor(
             keyboardOptions = KeyboardOptions(keyboardType = if (mode == "FIXED") KeyboardType.Number else KeyboardType.Decimal),
             enabled = enabled,
             modifier = Modifier.fillMaxWidth().then(rememberKeepFocusedFieldVisible()),
+            compact = compact,
         )
     }
 }
@@ -1302,20 +1305,21 @@ private fun MerchantCatalogScreen(
 
     Column(
         modifier = Modifier.fillMaxSize().background(Color(0xFFF5F7FA)).imePadding()
-            .padding(horizontal = 10.dp, vertical = if (compact) 2.dp else 6.dp),
-        verticalArrangement = Arrangement.spacedBy(DesignTokens.DenseSectionSpacing),
+            .padding(horizontal = if (compact) 6.dp else 10.dp, vertical = if (compact) 0.dp else 6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else DesignTokens.DenseSectionSpacing),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Productos", modifier = Modifier.weight(1f), color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text("Productos", modifier = Modifier.weight(1f), color = Navy, fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText, fontWeight = FontWeight.Bold, maxLines = 1)
             AppOutlinedButton(
                 onClick = { showProducts = true },
+                compact = compact,
             ) {
                 Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Ver lista (${catalogProducts.size})", fontSize = DesignTokens.bodyText, maxLines = 1)
+                Text("Ver lista (${catalogProducts.size})", fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText, maxLines = 1)
             }
         }
-        Text(
+        if (!compact) Text(
             if (catalogLoadError.isNotBlank()) catalogLoadError else if (isDemo) "Modo de prueba · catálogo temporal" else "Gestión de catálogo e impuestos",
             color = if (catalogLoadError.isNotBlank()) Color(0xFFB54743) else Muted,
             fontSize = DesignTokens.fieldLabel,
@@ -1324,17 +1328,17 @@ private fun MerchantCatalogScreen(
             overflow = TextOverflow.Ellipsis,
         )
         AppCard {
-            Column(Modifier.fillMaxWidth().padding(if (compact) DesignTokens.CompactCardPadding else DesignTokens.DenseCardPadding), verticalArrangement = Arrangement.spacedBy(DesignTokens.DenseSectionSpacing)) {
-                Text(if (editingProductId.isBlank()) "Crear producto" else "Editar producto", color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold)
-                VeriFixedTextField(catalogName, { catalogName = it.take(100) }, label = "Nombre del producto", modifier = Modifier.fillMaxWidth().then(rememberKeepFocusedFieldVisible()))
+            Column(Modifier.fillMaxWidth().padding(if (compact) 4.dp else DesignTokens.DenseCardPadding), verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else DesignTokens.DenseSectionSpacing)) {
+                if (!compact) Text(if (editingProductId.isBlank()) "Crear producto" else "Editar producto", color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold)
+                VeriFixedTextField(catalogName, { catalogName = it.take(100) }, label = "Nombre del producto", modifier = Modifier.fillMaxWidth().then(rememberKeepFocusedFieldVisible()), compact = compact)
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    VeriFixedTextField(catalogPrice, { catalogPrice = it.filter(Char::isDigit).take(10) }, label = "Precio (\$)", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1.35f).then(rememberKeepFocusedFieldVisible()))
-                    VeriFixedTextField(catalogVatRate, { catalogVatRate = it.filter { char -> char.isDigit() || char == '.' || char == ',' }.take(6) }, label = "IVA (%)", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f).then(rememberKeepFocusedFieldVisible()))
+                    VeriFixedTextField(catalogPrice, { catalogPrice = it.filter(Char::isDigit).take(10) }, label = "Precio (\$)", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1.35f).then(rememberKeepFocusedFieldVisible()), compact = compact)
+                    VeriFixedTextField(catalogVatRate, { catalogVatRate = it.filter { char -> char.isDigit() || char == '.' || char == ',' }.take(6) }, label = "IVA (%)", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f).then(rememberKeepFocusedFieldVisible()), compact = compact)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = catalogPriceIncludesVat, onCheckedChange = { catalogPriceIncludesVat = it }, modifier = Modifier.size(30.dp))
+                    Checkbox(checked = catalogPriceIncludesVat, onCheckedChange = { catalogPriceIncludesVat = it }, modifier = Modifier.size(if (compact) 24.dp else 30.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("El precio ya incluye IVA", color = Navy, fontSize = DesignTokens.bodyText, maxLines = 1)
+                    Text("El precio ya incluye IVA", color = Navy, fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText, maxLines = 1)
                 }
                 if (!compact) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     listOf("Sin IVA" to pricing.beforeVat, "IVA" to pricing.vatAmount, "Con IVA" to pricing.withVat).forEach { (label, value) ->
@@ -1347,6 +1351,7 @@ private fun MerchantCatalogScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AppButton(
                         enabled = !savingProduct && catalogName.isNotBlank() && enteredPrice > 0 && vatRate != null,
+                        compact = compact,
                         onClick = {
                             scope.launch {
                                 savingProduct = true
@@ -1382,19 +1387,19 @@ private fun MerchantCatalogScreen(
                             }
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text(if (savingProduct) "Guardando…" else if (editingProductId.isBlank()) "Guardar producto" else "Guardar cambios", fontSize = DesignTokens.bodyText, maxLines = 1) }
+                    ) { Text(if (savingProduct) "Guardando…" else if (editingProductId.isBlank()) "Guardar producto" else "Guardar cambios", fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText, maxLines = 1) }
                     if (editingProductId.isNotBlank()) AppOutlinedButton(onClick = { editingProductId = ""; catalogName = ""; catalogPrice = ""; catalogVatRate = ""; catalogPriceIncludesVat = false }) { Text("Cancelar", fontSize = DesignTokens.bodyText, maxLines = 1) }
                 }
                 if (catalogMessage.isNotBlank()) Text(catalogMessage, color = if (catalogMessage.startsWith("No se pudo") || catalogMessage.startsWith("El IVA")) Color(0xFFB54743) else Green, fontSize = DesignTokens.bodyText, maxLines = 1)
             }
         }
-        if (!compact) {
         AppCard {
-            Column(Modifier.fillMaxWidth().padding(DesignTokens.CompactCardPadding), verticalArrangement = Arrangement.spacedBy(DesignTokens.DenseSectionSpacing)) {
+            Column(Modifier.fillMaxWidth().padding(if (compact) 4.dp else DesignTokens.CompactCardPadding), verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else DesignTokens.DenseSectionSpacing)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ajustes del negocio", modifier = Modifier.weight(1f), color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text("Ajustes del negocio", modifier = Modifier.weight(1f), color = Navy, fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText, fontWeight = FontWeight.Bold, maxLines = 1)
                     AppButton(
                         enabled = !savingAdjustments,
+                        compact = compact,
                         onClick = {
                             scope.launch {
                                 savingAdjustments = true
@@ -1419,20 +1424,19 @@ private fun MerchantCatalogScreen(
                             }
                         },
                         modifier = Modifier,
-                    ) { Text(if (savingAdjustments) "…" else "Guardar", fontSize = DesignTokens.bodyText) }
+                    ) { Text(if (savingAdjustments) "…" else "Guardar", fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText) }
                 }
-                Text("Ajuste interno sumado al total", color = Muted, fontSize = DesignTokens.fieldLabel, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!compact) Text("Ajuste interno sumado al total", color = Muted, fontSize = DesignTokens.fieldLabel, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Color(0xFFF7F9FC)).padding(6.dp)) {
-                        AdjustmentEditor("Por producto", perProductEnabledDraft, { perProductEnabledDraft = it }, perProductModeDraft, { perProductModeDraft = it }, perProductValueDraft, { perProductValueDraft = it })
+                        AdjustmentEditor("Por producto", perProductEnabledDraft, { perProductEnabledDraft = it }, perProductModeDraft, { perProductModeDraft = it }, perProductValueDraft, { perProductValueDraft = it }, compact)
                     }
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Color(0xFFF7F9FC)).padding(6.dp)) {
-                        AdjustmentEditor("Por pedido", perOrderEnabledDraft, { perOrderEnabledDraft = it }, perOrderModeDraft, { perOrderModeDraft = it }, perOrderValueDraft, { perOrderValueDraft = it })
+                        AdjustmentEditor("Por pedido", perOrderEnabledDraft, { perOrderEnabledDraft = it }, perOrderModeDraft, { perOrderModeDraft = it }, perOrderValueDraft, { perOrderValueDraft = it }, compact)
                     }
                 }
                 if (adjustmentMessage.isNotBlank()) Text(adjustmentMessage, color = if (adjustmentMessage.startsWith("No se")) Color(0xFFB54743) else Green, fontSize = DesignTokens.bodyText, maxLines = 2)
             }
-        }
         }
     }
 

@@ -60,12 +60,13 @@ fun VeriNotchedContainer(
     modifier: Modifier = Modifier,
     surfaceColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surface,
     labelColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    compact: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(DesignTokens.ControlCornerRadius)
-    Box(modifier.fillMaxWidth().height(DesignTokens.FieldContainerHeight)) {
+    Box(modifier.fillMaxWidth().height(if (compact) DesignTokens.CompactFieldContainerHeight else DesignTokens.FieldContainerHeight)) {
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(DesignTokens.StandardControlHeight)
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(if (compact) DesignTokens.CompactControlHeight else DesignTokens.StandardControlHeight)
                 .clip(shape).background(surfaceColor)
                 .border(DesignTokens.standardBorder(), shape)
                 .padding(horizontal = 12.dp),
@@ -76,7 +77,7 @@ fun VeriNotchedContainer(
             label,
             modifier = Modifier.align(Alignment.TopStart).offset(x = 12.dp).background(surfaceColor).padding(horizontal = 4.dp),
             style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = DesignTokens.fieldLabel,
+                fontSize = if (compact) DesignTokens.CompactFieldLabel else DesignTokens.fieldLabel,
                 lineHeight = 16.sp,
                 platformStyle = PlatformTextStyle(includeFontPadding = true),
             ),
@@ -97,6 +98,7 @@ fun AppTextField(
     placeholder: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     enabled: Boolean = true,
+    compact: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
     val surface = MaterialTheme.colorScheme.surface
@@ -105,6 +107,7 @@ fun AppTextField(
         modifier = modifier,
         surfaceColor = surface,
         labelColor = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        compact = compact,
     ) {
             BasicTextField(
                 value = value,
@@ -116,8 +119,8 @@ fun AppTextField(
                 keyboardOptions = keyboardOptions,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = DesignTokens.bodyText,
-                    lineHeight = 20.sp,
+                    fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText,
+                    lineHeight = if (compact) 17.sp else 20.sp,
                     platformStyle = PlatformTextStyle(includeFontPadding = true),
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -127,8 +130,8 @@ fun AppTextField(
                             Text(
                                 placeholder,
                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = DesignTokens.bodyText,
-                                    lineHeight = 20.sp,
+                                    fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText,
+                                    lineHeight = if (compact) 17.sp else 20.sp,
                                     platformStyle = PlatformTextStyle(includeFontPadding = true),
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -144,8 +147,8 @@ fun AppTextField(
                 value,
                 modifier = Modifier.fillMaxWidth().background(surface),
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = DesignTokens.bodyText,
-                    lineHeight = 20.sp,
+                    fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText,
+                    lineHeight = if (compact) 17.sp else 20.sp,
                     platformStyle = PlatformTextStyle(includeFontPadding = true),
                 ),
                 color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -165,7 +168,8 @@ fun VeriFixedTextField(
     placeholder: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     enabled: Boolean = true,
-) = AppTextField(value, onValueChange, modifier, label, placeholder, keyboardOptions, enabled)
+    compact: Boolean = false,
+) = AppTextField(value, onValueChange, modifier, label, placeholder, keyboardOptions, enabled, compact)
 
 /** Consistent drop-down selector styled to match the fixed text field. */
 @Composable
@@ -210,11 +214,12 @@ fun AppButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    compact: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier.height(DesignTokens.StandardControlHeight),
+        modifier = modifier.height(if (compact) DesignTokens.CompactControlHeight else DesignTokens.StandardControlHeight),
         enabled = enabled,
         shape = VeriPagoShapes.control,
         border = DesignTokens.standardBorder(),
@@ -228,11 +233,12 @@ fun AppOutlinedButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    compact: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier.height(DesignTokens.StandardControlHeight),
+        modifier = modifier.height(if (compact) DesignTokens.CompactControlHeight else DesignTokens.StandardControlHeight),
         enabled = enabled,
         shape = VeriPagoShapes.control,
         border = DesignTokens.standardBorder(),
@@ -249,16 +255,17 @@ fun <T> AppSegmentedSelector(
     selected: T,
     onSelected: (T) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { option ->
             if (option.value == selected) {
-                AppButton(onClick = { onSelected(option.value) }, modifier = Modifier.weight(1f)) {
-                    Text(option.label, fontSize = DesignTokens.bodyText, maxLines = 1)
+                AppButton(onClick = { onSelected(option.value) }, modifier = Modifier.weight(1f), compact = compact) {
+                    Text(option.label, fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText, maxLines = 1)
                 }
             } else {
-                AppOutlinedButton(onClick = { onSelected(option.value) }, modifier = Modifier.weight(1f)) {
-                    Text(option.label, fontSize = DesignTokens.bodyText, maxLines = 1)
+                AppOutlinedButton(onClick = { onSelected(option.value) }, modifier = Modifier.weight(1f), compact = compact) {
+                    Text(option.label, fontSize = if (compact) DesignTokens.CompactBodyText else DesignTokens.bodyText, maxLines = 1)
                 }
             }
         }

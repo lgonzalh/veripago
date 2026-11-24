@@ -21,6 +21,10 @@ object DesignTokens {
     val CompactCardPadding: Dp = 6.dp
     val DenseCardPadding: Dp = 8.dp
     val SummaryValue: TextUnit = 13.sp
+    val CompactControlHeight: Dp = 40.dp
+    val CompactFieldContainerHeight: Dp = 48.dp
+    val CompactBodyText: TextUnit = 13.sp
+    val CompactFieldLabel: TextUnit = 11.sp
 
     @Composable
     fun standardBorder(): BorderStroke = BorderStroke(StandardBorderWidth, MaterialTheme.colorScheme.outlineVariant)
