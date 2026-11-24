@@ -18,13 +18,6 @@ object DesignTokens {
     val bodyText: TextUnit = 15.sp
     val fieldLabel: TextUnit = 12.sp
 
-    // Backwards-compatible names keep all existing call sites on the same tokens.
-    val cardCorner: Dp get() = CardCornerRadius
-    val controlCorner: Dp get() = ControlCornerRadius
-    val controlHeight: Dp get() = StandardControlHeight
-    val fieldHeight: Dp get() = FieldContainerHeight
-    val outlineWidth: Dp get() = StandardBorderWidth
-
     @Composable
     fun standardBorder(): BorderStroke = BorderStroke(StandardBorderWidth, MaterialTheme.colorScheme.outlineVariant)
 }

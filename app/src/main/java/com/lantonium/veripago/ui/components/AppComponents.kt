@@ -62,10 +62,10 @@ fun VeriNotchedContainer(
     labelColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(DesignTokens.controlCorner)
-    Box(modifier.fillMaxWidth().height(DesignTokens.fieldHeight)) {
+    val shape = RoundedCornerShape(DesignTokens.ControlCornerRadius)
+    Box(modifier.fillMaxWidth().height(DesignTokens.FieldContainerHeight)) {
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(DesignTokens.controlHeight)
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(DesignTokens.StandardControlHeight)
                 .clip(shape).background(surfaceColor)
                 .border(DesignTokens.standardBorder(), shape)
                 .padding(horizontal = 12.dp),
@@ -214,7 +214,7 @@ fun AppButton(
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier.height(DesignTokens.controlHeight),
+        modifier = modifier.height(DesignTokens.StandardControlHeight),
         enabled = enabled,
         shape = VeriPagoShapes.control,
         border = DesignTokens.standardBorder(),
@@ -232,7 +232,7 @@ fun AppOutlinedButton(
 ) {
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier.height(DesignTokens.controlHeight),
+        modifier = modifier.height(DesignTokens.StandardControlHeight),
         enabled = enabled,
         shape = VeriPagoShapes.control,
         border = DesignTokens.standardBorder(),
