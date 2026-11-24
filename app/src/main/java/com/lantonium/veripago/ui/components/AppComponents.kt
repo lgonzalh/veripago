@@ -58,7 +58,6 @@ fun AppCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 fun VeriNotchedContainer(
     label: String,
     modifier: Modifier = Modifier,
-    borderColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.outlineVariant,
     surfaceColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surface,
     labelColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
     content: @Composable BoxScope.() -> Unit,
@@ -68,7 +67,7 @@ fun VeriNotchedContainer(
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(DesignTokens.controlHeight)
                 .clip(shape).background(surfaceColor)
-                .border(BorderStroke(DesignTokens.outlineWidth, borderColor), shape)
+                .border(DesignTokens.standardBorder(), shape)
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.CenterStart,
             content = content,
@@ -101,11 +100,9 @@ fun AppTextField(
 ) {
     var focused by remember { mutableStateOf(false) }
     val surface = MaterialTheme.colorScheme.surface
-    val borderColor = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
     VeriNotchedContainer(
         label = label.orEmpty(),
         modifier = modifier,
-        borderColor = borderColor,
         surfaceColor = surface,
         labelColor = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
