@@ -154,6 +154,23 @@ describe('Firestore security rules', () => {
     }))
   })
 
+  it('stores the default collection QR only in the owning merchant settings', async () => {
+    await seedUser('merchant-payment-1', 'COMERCIANTE')
+    await seedUser('merchant-payment-2', 'COMERCIANTE')
+    const merchant = googleUser('merchant-payment-1')
+    const paymentSettings = doc(merchant, 'users', 'merchant-payment-1', 'settings', 'payment')
+
+    await assertSucceeds(setDoc(paymentSettings, { defaultQrProvider: 'NEQUI', updatedAt: serverTimestamp() }))
+    await assertSucceeds(updateDoc(paymentSettings, { defaultQrProvider: 'DAVIPLATA', updatedAt: serverTimestamp() }))
+    await assertSucceeds(updateDoc(paymentSettings, { defaultQrProvider: '', updatedAt: serverTimestamp() }))
+    await assertFails(setDoc(doc(merchant, 'users', 'merchant-payment-2', 'settings', 'payment'), {
+      defaultQrProvider: 'NEQUI',
+      updatedAt: serverTimestamp(),
+    }))
+    await assertFails(updateDoc(paymentSettings, { defaultQrProvider: 'UNKNOWN', updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(paymentSettings, { defaultQrProvider: 'BRE_B', unrelated: true, updatedAt: serverTimestamp() }))
+  })
+
   it('saves QR images privately for the owner and exposes only their checkout preview', async () => {
     await seedUser('merchant-qr-1', 'COMERCIANTE')
     await seedUser('merchant-qr-2', 'COMERCIANTE')

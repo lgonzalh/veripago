@@ -41,6 +41,11 @@ class MerchantSettingsRepository(
         mapOf("whatsappNumber" to whatsappNumber),
     )
 
+    suspend fun saveDefaultQrProvider(merchantId: String, provider: String): Boolean {
+        require(provider in setOf("", "NEQUI", "DAVIPLATA", "BRE_B")) { "Selecciona un QR válido para los recaudos." }
+        return save(merchantId, "payment", mapOf("defaultQrProvider" to provider))
+    }
+
     suspend fun saveAdjustments(
         merchantId: String,
         perProduct: Map<String, Any>,

@@ -184,6 +184,12 @@ service cloud.firestore {
           settingId == 'fees'
           && isMerchant(uid)
           && validMerchantFeeSettings(request.resource.data)
+        ) || (
+          settingId == 'payment'
+          && isMerchant(uid)
+          && request.resource.data.keys().hasOnly(['defaultQrProvider', 'updatedAt'])
+          && request.resource.data.defaultQrProvider in ['', 'NEQUI', 'DAVIPLATA', 'BRE_B']
+          && request.resource.data.updatedAt == request.time
         );
         allow delete: if settingId == 'contact' && isMerchant(uid);
       }

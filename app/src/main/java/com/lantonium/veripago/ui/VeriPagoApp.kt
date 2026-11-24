@@ -715,8 +715,10 @@ private fun ProfileScreen(profile: UserProfile) {
     var whatsappNumber by rememberSaveable(profile.uid) { mutableStateOf("") }
     var whatsappDraft by rememberSaveable(profile.uid) { mutableStateOf("") }
     var paymentMethods by remember(profile.uid) { mutableStateOf(emptyList<AndroidPaymentMethod>()) }
+    var defaultQrProvider by rememberSaveable(profile.uid) { mutableStateOf("") }
     var loadingContact by remember(profile.uid) { mutableStateOf(!isDemo && profile.role == "COMERCIANTE") }
     var savingContact by remember { mutableStateOf(false) }
+    var savingDefaultQr by remember { mutableStateOf(false) }
     var contactMessage by remember { mutableStateOf("") }
     var pendingQrProvider by remember { mutableStateOf("") }
     var uploadingQrProvider by remember { mutableStateOf("") }
@@ -732,6 +734,9 @@ private fun ProfileScreen(profile: UserProfile) {
                 whatsappDraft = displayNumber
             }
                 .onFailure { contactMessage = "No se pudo cargar el contacto de WhatsApp." }
+            defaultQrProvider = runCatching {
+                MerchantSettingsRepository().load(profile.uid, "payment")["defaultQrProvider"] as? String ?: ""
+            }.getOrDefault("")
             val linkMethods = runCatching {
                 FirebaseClients.firestore?.collection("payment_links")
                     ?.whereEqualTo("merchantId", profile.uid)
@@ -856,6 +861,36 @@ private fun ProfileScreen(profile: UserProfile) {
                                     onClick = { pendingQrProvider = provider; qrPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
                                     modifier = Modifier.fillMaxWidth(),
                                 ) { Text(if (method == null) "Cargar" else "Cambiar", fontSize = DesignTokens.bodyText, maxLines = 1) }
+                                Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = method != null && defaultQrProvider == provider,
+                                        onCheckedChange = { checked ->
+                                            if (method != null && !savingDefaultQr) {
+                                                val nextProvider = if (checked) provider else ""
+                                                defaultQrProvider = nextProvider
+                                                savingDefaultQr = true
+                                                scope.launch {
+                                                    qrMessage = ""
+                                                    runCatching { MerchantSettingsRepository().saveDefaultQrProvider(profile.uid, nextProvider) }
+                                                        .onSuccess { synced ->
+                                                            qrMessage = if (synced) "QR predeterminado actualizado." else "Selección guardada; se sincronizará al recuperar la conexión."
+                                                            qrMessageIsError = false
+                                                            if (!synced) PendingSyncScheduler.request(context)
+                                                        }
+                                                        .onFailure {
+                                                            qrMessage = "Selección guardada en este dispositivo; se reintentará la sincronización."
+                                                            qrMessageIsError = false
+                                                            PendingSyncScheduler.request(context)
+                                                        }
+                                                    savingDefaultQr = false
+                                                }
+                                            }
+                                        },
+                                        enabled = method != null && !isDemo && !savingDefaultQr,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                    Text("Predeterminado", color = if (method != null) Navy else Muted, fontSize = VeriType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                     }
@@ -956,6 +991,7 @@ private fun MerchantScreen(
     var demoSharePreview by remember { mutableStateOf<String?>(null) }
     var configuredPaymentMethods by remember { mutableStateOf<List<AndroidPaymentMethod>>(emptyList()) }
     var selectedPaymentProvider by rememberSaveable { mutableStateOf("NEQUI") }
+    var defaultQrProvider by rememberSaveable(profile.uid) { mutableStateOf("") }
     var customerWhatsapp by rememberSaveable(profile.uid) { mutableStateOf("") }
     var merchantWhatsapp by remember(profile.uid) { mutableStateOf("") }
     var latestOrders by remember { mutableStateOf<List<OrderEntity>>(emptyList()) }
@@ -974,6 +1010,9 @@ private fun MerchantScreen(
         }
         val firestore = FirebaseClients.firestore
         var linkMethods = emptyList<AndroidPaymentMethod>()
+        defaultQrProvider = runCatching {
+            MerchantSettingsRepository().load(profile.uid, "payment")["defaultQrProvider"] as? String ?: ""
+        }.getOrDefault("")
         if (firestore != null) {
             runCatching { MerchantSettingsRepository().load(profile.uid, "fees") }.onSuccess { settings ->
                 perProductAdjustment = adjustmentFromMap(settings["perProduct"])
@@ -989,9 +1028,11 @@ private fun MerchantScreen(
         }
         val savedQrs = runCatching { MerchantQrRepository().loadAll(profile.uid) }.getOrDefault(emptyList())
         configuredPaymentMethods = mergePaymentMethods(linkMethods, savedQrs, profile.uid)
-        if (configuredPaymentMethods.none { it.provider == selectedPaymentProvider && isWalletProviderAvailable(it.provider, installedWalletApps) }) {
-            selectedPaymentProvider = configuredPaymentMethods.firstOrNull { isWalletProviderAvailable(it.provider, installedWalletApps) }?.provider ?: "NEQUI"
-        }
+        selectedPaymentProvider = configuredPaymentMethods.firstOrNull {
+            it.provider == defaultQrProvider && isWalletProviderAvailable(it.provider, installedWalletApps)
+        }?.provider ?: configuredPaymentMethods.firstOrNull {
+            isWalletProviderAvailable(it.provider, installedWalletApps)
+        }?.provider ?: "NEQUI"
         AppGraph.payments.observeOrders(profile.uid).collect { latestOrders = it }
     }
     val amount = calculateChargeTotal(chargeLines, perProductAdjustment, perOrderAdjustment)
@@ -1183,7 +1224,7 @@ private fun MerchantScreen(
                                             val customerPhone = normalizeWhatsappNumber(customerWhatsapp)
                                                 ?: error("Ingresa un WhatsApp de cliente válido, por ejemplo +57 300 000 0000.")
                                             if (normalizeWhatsappNumber(merchantWhatsapp) == null) error("Guarda primero el WhatsApp del comercio en Perfil.")
-                                            val url = createShareLink(profile, chargeLines)
+                                            val url = createShareLink(chargeLines, configuredPaymentMethods, defaultQrProvider)
                                             openWhatsAppShare(context, customerPhone, "Hola, completa tu pedido. Total: ${formatCop(amount)}. $url")
                                         }
                                     } catch (exception: Exception) { onError(exception.localizedMessage ?: "No se pudo crear el enlace.") }
@@ -1583,12 +1624,18 @@ private suspend fun createInSituOrder(
     Triple(paymentMethod, orderCode, total)
 }
 
-private suspend fun createShareLink(profile: UserProfile, lines: List<ChargeDraftLine>): String = withContext(Dispatchers.IO) {
-    val firestore = FirebaseClients.firestore ?: error("Configura Firebase para compartir pedidos.")
+private suspend fun createShareLink(
+    lines: List<ChargeDraftLine>,
+    paymentMethods: List<AndroidPaymentMethod>,
+    defaultQrProvider: String,
+): String = withContext(Dispatchers.IO) {
     val functions = FirebaseClients.functions ?: error("Cloud Functions no está disponible.")
-    val qrLink = firestore.collection("payment_links").whereEqualTo("merchantId", profile.uid)
-        .whereEqualTo("defaultMode", "IN_SITU_QR").whereEqualTo("isActive", true).limit(1).get().await().documents.firstOrNull()
-        ?: error("Configura primero tu QR de pago desde VeriPago Web.")
+    val configuredMethods = paymentMethods
+        .filter { it.qrImageUrl.isNotBlank() }
+        .distinctBy { it.provider }
+        .sortedBy { it.provider != defaultQrProvider }
+    if (configuredMethods.isEmpty()) error("Carga al menos un QR desde Perfil antes de compartir el cobro.")
+    val primaryMethod = configuredMethods.first()
     val productNames = lines.map { it.name.trim() }
     val title = if (productNames.size == 1) productNames.first() else "${productNames.first()} + ${productNames.size - 1} productos"
     val slug = "pedido-${java.util.UUID.randomUUID().toString().take(10)}"
@@ -1599,7 +1646,8 @@ private suspend fun createShareLink(profile: UserProfile, lines: List<ChargeDraf
         "schemaJson" to mapOf("products" to lines.map { line ->
             mapOf("id" to line.id, "name" to line.name.trim(), "unitPrice" to line.unitPriceText.toLong(), "defaultQty" to line.quantityText.toInt())
         }, "captureCustomerInfo" to true),
-        "paymentMethods" to parsePaymentMethods(qrLink).map { method -> mapOf(
+        "paymentProvider" to primaryMethod.provider,
+        "paymentMethods" to configuredMethods.map { method -> mapOf(
             "provider" to method.provider,
             "qrImageUrl" to method.qrImageUrl,
             "paymentKeyLabel" to method.paymentKeyLabel,
