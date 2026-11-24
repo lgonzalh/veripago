@@ -12,6 +12,7 @@ import { getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 import brand from '../assets/veripago-brand.webp'
 import webDemo from '../assets/VeriPago_Webgif.gif'
 import mobileDemo from '../assets/VeriPago_Movilgif.gif'
+import MerchantCatalogPanel from './MerchantCatalogPanel'
 import googleLogo from '../assets/google.png'
 import breBLogo from '../assets/logo_breb.png'
 import daviplataLogo from '../assets/logo_daviplata.png'
@@ -21,9 +22,10 @@ import {
   createCheckout, createPaymentLink, getApkRelease, getOrders, getPaymentLinkBySlug,
   getProfile, getPublicMerchantQr, markOrderDelivered, signInWithGoogle, updatePaymentLink, uploadQr, watchCheckoutSession,
 } from './lib/data'
+import { getMerchantProducts } from './lib/merchantCatalog'
 import { calculateOrderTotal, formatCOP, slugify } from './lib/money'
 import { parseNotification } from './lib/bankParser'
-import type { OrderRecord, PaymentLink, PaymentMethod, PaymentProvider, PriceAdjustment, Product, Role, UserProfile } from './lib/types'
+import type { MerchantProduct, OrderRecord, PaymentLink, PaymentMethod, PaymentProvider, PriceAdjustment, Product, Role, UserProfile } from './lib/types'
 
 const roleNames: Record<Role, string> = {
   COMERCIANTE: 'Comerciante', ADMINISTRADOR: 'Administrador',
@@ -271,9 +273,10 @@ function PublicCheckout() {
 }
 
 function MerchantDashboard({ user }: { user: UserProfile }) {
-  const [tab, setTab] = useState<'cobrar' | 'pedidos' | 'links'>('cobrar')
+  const [tab, setTab] = useState<'cobrar' | 'pedidos' | 'links' | 'productos'>('cobrar')
   const [orders, setOrders] = useState<OrderRecord[]>([])
   const [links, setLinks] = useState<PaymentLink[]>([])
+  const [products, setProducts] = useState<MerchantProduct[]>([])
   const [error, setError] = useState('')
   const [working, setWorking] = useState(false)
   const [qrModal, setQrModal] = useState<{ url: string; code: string; total: number; paymentProvider: PaymentProvider; paymentKeyLabel: string } | null>(null)
@@ -287,11 +290,13 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
 
   const refresh = async () => {
     try {
-      const [loadedOrders, linkSnap] = await Promise.all([
+      const [loadedOrders, linkSnap, loadedProducts] = await Promise.all([
         getOrders(user.uid, 'COMERCIANTE'),
         getDocs(query(collection(db!, 'payment_links'), where('merchantId', '==', user.uid), orderBy('createdAt', 'desc'))),
+        getMerchantProducts(user.uid),
       ])
       setOrders(loadedOrders)
+      setProducts(loadedProducts)
       const loadedLinks = linkSnap.docs.map((item) => ({ ...item.data(), id: item.id }) as PaymentLink)
       setLinks(loadedLinks)
       const currentMethods = paymentMethodsForLink(loadedLinks.find((item) => item.defaultMode === 'IN_SITU_QR') ?? ({ qrImageUrl: '' } as PaymentLink))
@@ -372,7 +377,7 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
 
   return <DashboardShell user={user} eyebrow="ESPACIO COMERCIANTE" title="Tu negocio, en orden." subtitle="Cobra sin fricción y entrega con la tranquilidad de un pago verificado.">
     <div className="dashboard-stats"><Stat icon={<Wallet />} label="Recaudado verificado" value={formatCOP(paidTotal)} tone="green" /><Stat icon={<Clock3 />} label="Por confirmar" value={`${orders.filter((o) => o.paymentStatus === 'PENDING').length} pedidos`} tone="purple" /><Stat icon={<Link2 />} label="Enlaces activos" value={`${links.filter((l) => l.isActive).length}`} tone="blue" /></div>
-    <div className="dashboard-tabs"><button className={tab === 'cobrar' ? 'active' : ''} onClick={() => setTab('cobrar')}><QrCode size={16} /> Cobrar</button><button className={tab === 'pedidos' ? 'active' : ''} onClick={() => setTab('pedidos')}><PackageCheck size={16} /> Pedidos <span className="tab-count">{orders.length}</span></button><button className={tab === 'links' ? 'active' : ''} onClick={() => setTab('links')}><Link2 size={16} /> Mis enlaces</button></div>
+    <div className="dashboard-tabs"><button className={tab === 'cobrar' ? 'active' : ''} onClick={() => setTab('cobrar')}><QrCode size={16} /> Cobrar</button><button className={tab === 'pedidos' ? 'active' : ''} onClick={() => setTab('pedidos')}><PackageCheck size={16} /> Pedidos <span className="tab-count">{orders.length}</span></button><button className={tab === 'productos' ? 'active' : ''} onClick={() => setTab('productos')}><Store size={16} /> Productos <span className="tab-count">{products.length}</span></button><button className={tab === 'links' ? 'active' : ''} onClick={() => setTab('links')}><Link2 size={16} /> Mis enlaces</button></div>
     {error && <div className="inline-error">{error}</div>}
     {tab === 'cobrar' && <div className="merchant-grid"><section className="panel composer-panel"><div className="panel-heading"><span className="panel-heading-icon"><QrCode size={20} /></span><div><h2>Arma un cobro</h2><p>Configura el valor y elige cómo cobrar.</p></div></div>
       <label className="field-label">Nombre del pedido<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ej. Almuerzo ejecutivo" /></label><div className="form-row"><label className="field-label">Producto o concepto<input value={productName} onChange={(e) => setProductName(e.target.value)} placeholder="Ej. Menú del día" /></label><label className="field-label">Valor ($)<input type="number" min="0" step="100" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="25.000" /></label></div><label className="field-label qty-field">Cantidad<div className="qty-picker"><button onClick={() => setQty(Math.max(1, qty - 1))}>−</button><span>{qty}</span><button onClick={() => setQty(qty + 1)}>+</button></div></label>
@@ -387,6 +392,7 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
       <div className="dual-actions"><button className="button button-primary" onClick={createQrOrder} disabled={working}><QrCode size={17} /> Mostrar QR</button><button className="button button-whatsapp" onClick={createShareLink} disabled={working}><span className="wa-mark">◉</span> Compartir por WhatsApp</button></div><p className="helper-line"><ShieldCheck size={14} /> Tu dinero llega directo a tu billetera. 0% comisión de VeriPago; Nequi, DaviPlata o Bre-B podrían cobrar la suya.</p>
     </section><section className="panel insight-panel"><div className="panel-heading"><span className="panel-heading-icon violet"><Bell size={20} /></span><div><h2>Así funciona tu cobro</h2><p>VeriPago acompaña cada paso.</p></div></div><div className="timeline"><div className="timeline-step done"><span><Check size={14} /></span><div><b>Armas el pedido</b><small>Agrega productos, cantidad y valor.</small></div></div><div className="timeline-step done"><span><QrCode size={14} /></span><div><b>El cliente transfiere</b><small>Escanea tu QR y paga directo a tu cuenta.</small></div></div><div className="timeline-step"><span><Bell size={14} /></span><div><b>VeriPago te avisa</b><small>La app confirma el pago y te lo anuncia.</small></div></div><div className="timeline-step"><span><Truck size={14} /></span><div><b>Entregas con confianza</b><small>Marca el pedido entregado cuando quieras.</small></div></div></div><div className="device-state"><span className="device-symbol"><Smartphone size={20} /></span><span><b>App VeriPago para Android</b><small>Vincula tu celular receptor</small></span><span className="device-offline"><i /> Por configurar</span></div><div className="qr-tip"><ShieldCheck size={18} /><span>VeriPago solo lee las notificaciones de pago. Nunca pedimos tu clave bancaria.</span></div></section></div>}
     {tab === 'pedidos' && <OrderTable orders={filteredOrders} filter={filter} setFilter={setFilter} markDelivered={markDelivered} exportEnabled />}
+    {tab === 'productos' && <div className="catalog-layout"><MerchantCatalogPanel user={user} products={products} onProductsChanged={setProducts} /></div>}
     {tab === 'links' && <section className="panel"><div className="panel-heading"><span className="panel-heading-icon"><Link2 size={20} /></span><div><h2>Enlaces de cobro</h2><p>Comparte pedidos por WhatsApp o redes.</p></div><button className="button button-small button-outline" onClick={() => setTab('cobrar')}><Plus size={15} /> Crear enlace</button></div>{links.length ? <div className="link-list">{links.map((link) => <div className="link-row" key={link.id}><span className="link-row-icon"><Link2 size={16} /></span><div><b>{link.title}</b><small>{link.defaultMode === 'WHATSAPP_LINK' ? 'Enlace para compartir' : 'Cobro en mostrador'} · {link.slug}</small></div><a className="button button-small button-outline" href={`${window.location.origin}/VeriPago/${link.slug}`} target="_blank" rel="noreferrer">Abrir <ArrowRight size={14} /></a></div>)}</div> : <EmptyState title="Aún no tienes enlaces" body="Configura un pedido y compártelo con tus clientes por WhatsApp." action={() => setTab('cobrar')} />}</section>}
     {qrModal && <QrPaymentModal value={qrModal} onClose={() => setQrModal(null)} />}
   </DashboardShell>

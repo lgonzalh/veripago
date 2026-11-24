@@ -29,6 +29,17 @@ export interface Product {
   defaultQty?: number
 }
 
+export interface MerchantProduct {
+  id: string
+  name: string
+  enteredPrice: number
+  vatRate: number
+  priceIncludesVat: boolean
+  priceWithoutVat: number
+  vatAmount: number
+  priceWithVat: number
+}
+
 export interface PriceAdjustment {
   enabled: boolean
   mode: 'FIXED' | 'PERCENT'

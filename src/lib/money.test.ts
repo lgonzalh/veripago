@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calculateExpression, calculateOrderTotal, formatCOP } from './money'
+import { calculateExpression, calculateOrderTotal, calculateProductPricing, formatCOP } from './money'
 import { normalizeCopAmount, parseNotification } from './bankParser'
 
 describe('order calculator', () => {
@@ -24,6 +24,21 @@ describe('order calculator', () => {
   it('formats whole COP amounts without decimals', () => {
     expect(formatCOP(15000)).toBe('$ 15.000')
     expect(formatCOP(15000)).not.toContain('COP')
+  })
+})
+
+describe('merchant catalog pricing', () => {
+  it('calculates VAT on top of the entered price', () => {
+    expect(calculateProductPricing(25000, 19, false)).toEqual({ priceWithoutVat: 25000, vatAmount: 4750, priceWithVat: 29750 })
+  })
+
+  it('splits a VAT-inclusive price with the same rounding as Android', () => {
+    expect(calculateProductPricing(11900, 19, true)).toEqual({ priceWithoutVat: 10000, vatAmount: 1900, priceWithVat: 11900 })
+  })
+
+  it('rejects invalid VAT rates and prices', () => {
+    expect(() => calculateProductPricing(-1, 19, false)).toThrow('Precio inválido')
+    expect(() => calculateProductPricing(1000, 101, false)).toThrow('IVA inválido')
   })
 })
 

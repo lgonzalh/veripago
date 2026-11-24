@@ -63,6 +63,18 @@ export function calculateOrderTotal(items: Array<{ unitPrice: number; qty: numbe
   }, 0)
 }
 
+export function calculateProductPricing(enteredPrice: number, vatRate: number, includesVat: boolean) {
+  if (!Number.isSafeInteger(enteredPrice) || enteredPrice < 0) throw new Error('Precio inválido')
+  if (!Number.isFinite(vatRate) || vatRate < 0 || vatRate > 100) throw new Error('IVA inválido')
+  if (enteredPrice <= 0 || vatRate <= 0) return { priceWithoutVat: enteredPrice, vatAmount: 0, priceWithVat: enteredPrice }
+  if (includesVat) {
+    const priceWithoutVat = Math.round(enteredPrice / (1 + vatRate / 100))
+    return { priceWithoutVat, vatAmount: enteredPrice - priceWithoutVat, priceWithVat: enteredPrice }
+  }
+  const vatAmount = Math.round(enteredPrice * vatRate / 100)
+  return { priceWithoutVat: enteredPrice, vatAmount, priceWithVat: enteredPrice + vatAmount }
+}
+
 export const formatCOP = (amount: number) =>
   `$ ${new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 }).format(amount)}`
 
