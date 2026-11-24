@@ -1081,7 +1081,7 @@ private fun MerchantScreen(
                                             VeriCompactAction("−", "Disminuir ${line.name}", { if (quantity > 1) updateChargeLine(line.id) { it.copy(quantityText = (quantity - 1).toString()) } }, enabled = quantity > 1)
                                             Text(quantity.toString(), modifier = Modifier.width(18.dp), color = Navy, fontSize = VeriType.Operational, textAlign = TextAlign.Center, maxLines = 1)
                                             VeriCompactAction("+", "Aumentar ${line.name}", { if (quantity < 100) updateChargeLine(line.id) { it.copy(quantityText = (quantity + 1).toString()) } }, enabled = quantity < 100)
-                                            VeriCompactAction("×", "Quitar ${line.name}", { if (chargeLines.size > 1) chargeLines = chargeLines.filterNot { it.id == line.id } }, enabled = chargeLines.size > 1)
+                                            VeriCompactAction("×", "Quitar ${line.name}", { chargeLines = chargeLines.filterNot { it.id == line.id } })
                                         }
                                     }
                                 }
