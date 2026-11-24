@@ -839,6 +839,7 @@ private fun ProfileScreen(profile: UserProfile) {
                         Text("Códigos QR", color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         if (loadingContact) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     }
+                    Text("Elige el QR principal para tus recaudos.", color = Muted, fontSize = DesignTokens.fieldLabel, maxLines = 1)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         listOf("NEQUI", "DAVIPLATA", "BRE_B").forEach { provider ->
                             val method = paymentMethods.find { it.provider == provider }
@@ -889,7 +890,7 @@ private fun ProfileScreen(profile: UserProfile) {
                                         enabled = method != null && !isDemo && !savingDefaultQr,
                                         modifier = Modifier.size(22.dp),
                                     )
-                                    Text("Predeterminado", color = if (method != null) Navy else Muted, fontSize = VeriType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("Principal", color = if (method != null) Navy else Muted, fontSize = VeriType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
