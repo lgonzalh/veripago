@@ -24,8 +24,8 @@ android {
         applicationId = "com.lantonium.veripago"
         minSdk = 26
         targetSdk = 35
-        versionCode = 53
-        versionName = "1.0.0-alpha.53"
+        versionCode = 54
+        versionName = "1.0.0-alpha.54"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "FIREBASE_API_KEY", "\"${configuredValue("firebaseApiKey", "VERIPAGO_FIREBASE_API_KEY")}\"")
         buildConfigField("String", "FIREBASE_APP_ID", "\"${configuredValue("firebaseAppId", "VERIPAGO_FIREBASE_APP_ID")}\"")
@@ -65,6 +65,7 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.9.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
+    implementation("com.google.zxing:core:3.5.3")
 
     implementation("androidx.credentials:credentials:1.5.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.5.0")

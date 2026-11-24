@@ -84,6 +84,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -94,6 +95,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -116,6 +118,7 @@ import com.lantonium.veripago.ui.components.VeriFixedSelector
 import com.lantonium.veripago.ui.components.SegmentOption
 import com.lantonium.veripago.ui.components.VeriCompactAction
 import com.lantonium.veripago.ui.components.VeriSmartAccordion
+import com.lantonium.veripago.ui.components.cropToQrForDisplay
 import com.lantonium.veripago.ui.theme.DesignTokens
 import com.lantonium.veripago.ui.theme.VeriDimens
 import com.lantonium.veripago.ui.theme.VeriType
@@ -865,17 +868,21 @@ private fun ProfileScreen(profile: UserProfile) {
 }
 
 @Composable
-private fun MerchantQrImage(merchantId: String, provider: String, modifier: Modifier, description: String) {
+private fun MerchantQrImage(merchantId: String, provider: String, modifier: Modifier, description: String, cropToQr: Boolean = false) {
     val qrRows by remember(merchantId) { AppGraph.database.merchantQrDao().observe(merchantId) }
         .collectAsState(initial = emptyList())
     val encoded = qrRows.firstOrNull { it.provider == provider }?.imageBase64
-    val bitmap = remember(encoded) {
-        runCatching {
+    val displayBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, encoded, cropToQr) {
+        value = withContext(Dispatchers.Default) {
+            runCatching {
             val bytes = Base64.decode(encoded, Base64.DEFAULT)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-        }.getOrNull()
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    ?.let { source -> (if (cropToQr) source.cropToQrForDisplay() else source).asImageBitmap() }
+            }.getOrNull()
+        }
     }
-    if (bitmap != null) Image(bitmap, contentDescription = description, modifier = modifier, contentScale = ContentScale.Fit)
+    val image = displayBitmap
+    if (image != null) Image(image, contentDescription = description, modifier = modifier, contentScale = ContentScale.Fit, filterQuality = FilterQuality.None)
     else Box(modifier, contentAlignment = Alignment.Center) {
         Icon(Icons.Default.QrCode2, contentDescription = null, tint = Color(0xFF9AAAC0), modifier = Modifier.size(36.dp))
     }
@@ -1210,7 +1217,7 @@ private fun MerchantScreen(
                             }
                         }
                     }
-                    else if (method.qrImageUrl.isNotBlank()) MerchantQrImage(profile.uid, method.provider, Modifier.size(205.dp).clip(RoundedCornerShape(10.dp)), "QR de ${paymentProviderNames[method.provider] ?: "pago"}")
+                    else if (method.qrImageUrl.isNotBlank()) MerchantQrImage(profile.uid, method.provider, Modifier.size(240.dp).clip(RoundedCornerShape(10.dp)), "QR de ${paymentProviderNames[method.provider] ?: "pago"}", cropToQr = true)
                     else Text("Configura el QR de tu comercio desde la web para mostrarlo aquí.", color = Muted, textAlign = TextAlign.Center, fontSize = DesignTokens.bodyText)
                     Spacer(Modifier.height(6.dp)); Text("${paymentProviderNames[method.provider] ?: method.provider} · ${method.paymentKeyLabel}", color = Muted, fontSize = DesignTokens.bodyText)
                     Spacer(Modifier.height(9.dp)); Text(orderCode, color = Muted, fontSize = DesignTokens.bodyText); Text(formatCop(total), color = Navy, fontWeight = FontWeight.Bold, fontSize = DesignTokens.bodyText)
