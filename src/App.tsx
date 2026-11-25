@@ -3,7 +3,7 @@ import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-rou
 import {
   ArrowDownToLine, ArrowRight, BadgeCheck, Bell, Check, ChevronDown,
   CircleHelp, Clock3, FileDown, Link2, LogOut, Menu, MessageCircle, PackageCheck, Plus, QrCode,
-  ShieldCheck, Smartphone, Store, Truck, Wallet, X,
+  ShieldCheck, Smartphone, Store, Truck, UserRound, Wallet, X,
 } from 'lucide-react'
 import {
   collection, doc, getDocs, orderBy, query, serverTimestamp, setDoc, updateDoc, where,
@@ -15,6 +15,7 @@ import mobileDemo from '../assets/VeriPago_Movilgif.gif'
 import MerchantAdjustmentsPanel from './MerchantAdjustmentsPanel'
 import MerchantCatalogPanel from './MerchantCatalogPanel'
 import MerchantProfilePanel from './MerchantProfilePanel'
+import AdminProfilePanel from './AdminProfilePanel'
 import googleLogo from '../assets/google.png'
 import breBLogo from '../assets/logo_breb.png'
 import daviplataLogo from '../assets/logo_daviplata.png'
@@ -500,7 +501,7 @@ function QrPaymentModal({ value, onClose }: { value: { url: string; code: string
 }
 
 function AdminDashboard({ user }: { user: UserProfile }) {
-  const [tab, setTab] = useState<'overview' | 'rules' | 'users' | 'platform'>('overview')
+  const [tab, setTab] = useState<'overview' | 'rules' | 'users' | 'platform' | 'profile'>('overview')
   const [orders, setOrders] = useState<OrderRecord[]>([])
   const [rules, setRules] = useState<Array<Record<string, unknown>>>([])
   const [users, setUsers] = useState<UserProfile[]>([])
@@ -561,11 +562,12 @@ function AdminDashboard({ user }: { user: UserProfile }) {
   const matched = orders.filter((o) => o.paymentStatus.startsWith('VERIFIED'))
   const volume = matched.reduce((sum, item) => sum + item.totalAmount, 0)
   return <DashboardShell user={user} eyebrow="CONSOLA DE PLATAFORMA" title="Todo conectado." subtitle="Monitorea la operación y administra la configuración de VeriPago.">
-    {error && <div className="inline-error">{error}</div>}<div className="dashboard-tabs"><button className={tab === 'overview' ? 'active' : ''} onClick={() => setTab('overview')}><Wallet size={16} /> Resumen</button><button className={tab === 'rules' ? 'active' : ''} onClick={() => setTab('rules')}><ShieldCheck size={16} /> Reglas Regex</button><button className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}><Store size={16} /> Usuarios</button><button className={tab === 'platform' ? 'active' : ''} onClick={() => setTab('platform')}><Smartphone size={16} /> Plataforma</button></div>
+    {error && <div className="inline-error">{error}</div>}<div className="dashboard-tabs"><button className={tab === 'overview' ? 'active' : ''} onClick={() => setTab('overview')}><Wallet size={16} /> Resumen</button><button className={tab === 'rules' ? 'active' : ''} onClick={() => setTab('rules')}><ShieldCheck size={16} /> Reglas Regex</button><button className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}><Store size={16} /> Usuarios</button><button className={tab === 'platform' ? 'active' : ''} onClick={() => setTab('platform')}><Smartphone size={16} /> Plataforma</button><button className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}><UserRound size={16} /> Perfil</button></div>
     {tab === 'overview' && <><div className="dashboard-stats"><Stat icon={<Wallet />} label="Volumen verificado" value={formatCOP(volume)} tone="green" /><Stat icon={<BadgeCheck />} label="Pagos conciliados" value={`${matched.length}`} tone="blue" /><Stat icon={<Store />} label="Comercios registrados" value={`${users.filter((u) => u.role === 'COMERCIANTE').length}`} tone="purple" /></div><section className="panel"><div className="panel-heading"><span className="panel-heading-icon"><PackageCheck size={20} /></span><div><h2>Actividad reciente</h2><p>Operación global de VeriPago.</p></div></div><OrderTable orders={orders.slice(0, 20)} filter="" setFilter={() => undefined} /></section></>}
     {tab === 'rules' && <section className="panel admin-rules"><div className="panel-heading"><span className="panel-heading-icon violet"><ShieldCheck size={20} /></span><div><h2>Reglas bancarias</h2><p>Prueba las expresiones antes de sincronizarlas.</p></div></div><label className="field-label">Texto de notificación<textarea value={regexText} onChange={(e) => setRegexText(e.target.value)} rows={2} /></label><label className="field-label">Expresión para monto<input value={amountRegex} onChange={(e) => setAmountRegex(e.target.value)} /></label><label className="field-label">Expresión para remitente<input value={senderRegex} onChange={(e) => setSenderRegex(e.target.value)} /></label><div className="form-actions"><button className="button button-outline" onClick={matchRegex}>Probar reglas</button><button className="button button-primary" onClick={saveRule} disabled={saving}><Plus size={15} /> Guardar desactivada</button></div>{parsed && <div className="regex-result"><b>Resultado de prueba</b><span>Monto: {parsed.amount}</span><span>Remitente: {parsed.sender}</span></div>}<div className="rule-list">{rules.map((rule) => <div className="rule-row" key={String(rule.id)}><span className="rule-dot" /><div><b>{String(rule.walletName)}</b><small>{String(rule.androidPackage || 'Paquete por configurar')}</small></div><span className="status-chip status-pending">{rule.isActive ? 'Activa' : 'Desactivada'}</span></div>)}</div></section>}
     {tab === 'users' && <section className="panel"><div className="panel-heading"><span className="panel-heading-icon"><Store size={20} /></span><div><h2>Perfiles registrados</h2><p>Asigna el rol correcto para cada cuenta.</p></div></div><div className="user-list">{users.map((profile) => <div className="admin-user-row" key={profile.uid}><img src={profile.photoUrl || brand} alt="" /><span><b>{profile.displayName}</b><small>{profile.email}</small></span><select value={profile.role} onChange={(e) => changeRole(profile.uid, e.target.value as Role)} disabled={profile.uid === user.uid}><option value="COMERCIANTE">Comerciante</option><option value="ADMINISTRADOR">Administrador</option></select></div>)}</div></section>}
     {tab === 'platform' && <section className="panel platform-panel"><div className="panel-heading"><span className="panel-heading-icon"><Smartphone size={20} /></span><div><h2>Publicar app Android</h2><p>Actualiza el APK que se ofrece para descarga.</p></div></div><div className="form-row"><label className="field-label">Versión<input value={apkVersion} onChange={(e) => setApkVersion(e.target.value)} /></label><label className="field-label">Archivo APK<input type="file" accept=".apk,application/vnd.android.package-archive" onChange={(e) => setApkFile(e.target.files?.[0] ?? null)} /></label></div><button className="button button-primary" onClick={publishApk} disabled={saving || !apkFile}><ArrowDownToLine size={16} /> {saving ? 'Publicando…' : 'Publicar versión'}</button><p className="helper-line"><ShieldCheck size={14} /> El APK estará disponible públicamente desde Storage.</p></section>}
+    {tab === 'profile' && <AdminProfilePanel user={user} />}
   </DashboardShell>
 }
 
