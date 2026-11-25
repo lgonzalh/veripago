@@ -1336,7 +1336,15 @@ private fun MerchantScreen(
                     if (!compactCharge) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.CheckCircle, null, tint = Green, modifier = Modifier.size(13.dp)); Spacer(Modifier.width(5.dp))
-                            Text("Directo a tu billetera · 0% comisión", color = Muted, fontSize = DesignTokens.fieldLabel, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text(
+                                "Tu dinero llega directo a tu billetera. 0% comisión de VeriPago. Nequi, DaviPlata o Bre-B pueden cobrarla; VeriPago no.",
+                                color = Muted,
+                                fontSize = DesignTokens.fieldLabel,
+                                lineHeight = 14.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Clip,
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                     }
                 }
