@@ -1,5 +1,6 @@
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore'
-import { db } from './firebase'
+import { httpsCallable } from 'firebase/functions'
+import { doc, getDoc } from 'firebase/firestore'
+import { db, functions } from './firebase'
 import type { MerchantAdjustments, PriceAdjustment } from './types'
 
 export const defaultMerchantAdjustments: MerchantAdjustments = {
@@ -25,7 +26,8 @@ export async function getMerchantAdjustments(uid: string): Promise<MerchantAdjus
   return { perProduct: normalizeRule(data.perProduct), perOrder: normalizeRule(data.perOrder) }
 }
 
-export async function saveMerchantAdjustments(uid: string, adjustments: MerchantAdjustments) {
-  if (!db) throw new Error('No se pudieron guardar los ajustes.')
-  await setDoc(doc(db, 'users', uid, 'settings', 'fees'), { ...adjustments, updatedAt: serverTimestamp() })
+export async function saveMerchantAdjustments(adjustments: MerchantAdjustments) {
+  if (!db || !functions) throw new Error('No se pudieron guardar los ajustes del comercio.')
+  const save = httpsCallable(functions, 'saveMerchantAdjustments')
+  await save({ perProduct: adjustments.perProduct, perOrder: adjustments.perOrder })
 }

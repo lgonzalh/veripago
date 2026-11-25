@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Check } from 'lucide-react'
 import { saveMerchantAdjustments } from './lib/merchantAdjustments'
-import type { MerchantAdjustments, UserProfile } from './lib/types'
+import type { MerchantAdjustments } from './lib/types'
 
 type Props = {
-  user: UserProfile
   value: MerchantAdjustments
   onChange: (adjustments: MerchantAdjustments) => void
 }
 
-export default function MerchantAdjustmentsPanel({ user, value, onChange }: Props) {
+export default function MerchantAdjustmentsPanel({ value, onChange }: Props) {
   const [draft, setDraft] = useState(value)
   const [working, setWorking] = useState(false)
   const [message, setMessage] = useState('')
@@ -23,7 +22,7 @@ export default function MerchantAdjustmentsPanel({ user, value, onChange }: Prop
     }
     setWorking(true); setMessage('')
     try {
-      await saveMerchantAdjustments(user.uid, draft)
+      await saveMerchantAdjustments(draft)
       onChange(draft)
       setMessage('Ajustes guardados para este comercio.')
     } catch (error) { setMessage(error instanceof Error ? error.message : 'No se pudieron guardar los ajustes.') }
