@@ -14,6 +14,7 @@ import webDemo from '../assets/VeriPago_Webgif.gif'
 import mobileDemo from '../assets/VeriPago_Movilgif.gif'
 import MerchantAdjustmentsPanel from './MerchantAdjustmentsPanel'
 import MerchantCatalogPanel from './MerchantCatalogPanel'
+import MerchantProfilePanel from './MerchantProfilePanel'
 import googleLogo from '../assets/google.png'
 import breBLogo from '../assets/logo_breb.png'
 import daviplataLogo from '../assets/logo_daviplata.png'
@@ -25,6 +26,8 @@ import {
 } from './lib/data'
 import { getMerchantProducts } from './lib/merchantCatalog'
 import { defaultMerchantAdjustments, getMerchantAdjustments } from './lib/merchantAdjustments'
+import { emptyMerchantProfileSettings, getMerchantProfileSettings, normalizeMerchantWhatsapp } from './lib/merchantProfile'
+import type { MerchantProfileSettings } from './lib/merchantProfile'
 import { calculateMerchantTotal, calculateOrderTotal, formatCOP, slugify } from './lib/money'
 import { parseNotification } from './lib/bankParser'
 import type { MerchantAdjustments, MerchantProduct, OrderRecord, PaymentLink, PaymentMethod, PaymentProvider, PriceAdjustment, Product, Role, UserProfile } from './lib/types'
@@ -59,11 +62,11 @@ function PaymentProviderLogo({ provider, className = '' }: { provider: PaymentPr
     : <span className={`wallet-other-logo ${className}`}>QR</span>
 }
 
-function PaymentProviderChoice({ provider, selected, onSelect }: { provider: PaymentProvider; selected: boolean; onSelect: () => void }) {
+function PaymentProviderChoice({ provider, selected, onSelect, disabled = false, logoOnly = false }: { provider: PaymentProvider; selected: boolean; onSelect: () => void; disabled?: boolean; logoOnly?: boolean }) {
   const wallet = walletProviders.find((item) => item.id === provider)!
-  return <button type="button" className={`wallet-choice${selected ? ' selected' : ''}`} onClick={onSelect} aria-pressed={selected}>
+  return <button type="button" className={`wallet-choice${selected ? ' selected' : ''}${logoOnly ? ' logo-only' : ''}`} onClick={onSelect} disabled={disabled} aria-label={wallet.label} title={wallet.label} aria-pressed={selected}>
     <PaymentProviderLogo provider={provider} className="wallet-choice-logo" />
-    <span>{wallet.label}</span>
+    {!logoOnly && <span>{wallet.label}</span>}
   </button>
 }
 
@@ -275,40 +278,49 @@ function PublicCheckout() {
 }
 
 function MerchantDashboard({ user }: { user: UserProfile }) {
-  const [tab, setTab] = useState<'cobrar' | 'pedidos' | 'links' | 'productos'>('cobrar')
+  const [tab, setTab] = useState<'cobrar' | 'pedidos' | 'links' | 'productos' | 'perfil'>('cobrar')
   const [orders, setOrders] = useState<OrderRecord[]>([])
   const [links, setLinks] = useState<PaymentLink[]>([])
   const [products, setProducts] = useState<MerchantProduct[]>([])
   const [adjustments, setAdjustments] = useState<MerchantAdjustments>(defaultMerchantAdjustments)
+  const [merchantSettings, setMerchantSettings] = useState<MerchantProfileSettings>(emptyMerchantProfileSettings)
   const [error, setError] = useState('')
   const [working, setWorking] = useState(false)
   const [qrModal, setQrModal] = useState<{ url: string; code: string; total: number; paymentProvider: PaymentProvider; paymentKeyLabel: string } | null>(null)
   const [title, setTitle] = useState('Pedido rápido')
   const [selectedProductId, setSelectedProductId] = useState('')
   const [cart, setCart] = useState<Array<{ productId: string; qty: number }>>([])
+  const [customerWhatsapp, setCustomerWhatsapp] = useState('')
   const [selectedProvider, setSelectedProvider] = useState<PaymentProvider>('NEQUI')
   const [walletDrafts, setWalletDrafts] = useState<Record<PaymentProvider, WalletDraft>>({ NEQUI: emptyWalletDraft(), DAVIPLATA: emptyWalletDraft(), BRE_B: emptyWalletDraft(), OTHER: emptyWalletDraft() })
   const [filter, setFilter] = useState('')
 
   const refresh = async () => {
     try {
-      const [loadedOrders, linkSnap, loadedProducts, loadedAdjustments] = await Promise.all([
+      const [loadedOrders, linkSnap, loadedProducts, loadedAdjustments, profileSettings] = await Promise.all([
         getOrders(user.uid, 'COMERCIANTE'),
         getDocs(query(collection(db!, 'payment_links'), where('merchantId', '==', user.uid), orderBy('createdAt', 'desc'))),
         getMerchantProducts(user.uid),
         getMerchantAdjustments(user.uid),
+        getMerchantProfileSettings(user.uid),
       ])
       setOrders(loadedOrders)
       setProducts(loadedProducts)
       setAdjustments(loadedAdjustments)
+      setMerchantSettings(profileSettings)
       const loadedLinks = linkSnap.docs.map((item) => ({ ...item.data(), id: item.id }) as PaymentLink)
       setLinks(loadedLinks)
       const currentMethods = paymentMethodsForLink(loadedLinks.find((item) => item.defaultMode === 'IN_SITU_QR') ?? ({ qrImageUrl: '' } as PaymentLink))
       setWalletDrafts((previous) => {
         const next = { ...previous }
         for (const method of currentMethods) next[method.provider] = { qrImageUrl: method.qrImageUrl, paymentKeyLabel: method.paymentKeyLabel ?? '', beneficiaryName: method.beneficiaryName ?? '', file: null }
+        for (const provider of ['NEQUI', 'DAVIPLATA', 'BRE_B'] as const) {
+          const saved = profileSettings.wallets[provider]
+          if (saved) next[provider] = { qrImageUrl: `veripagoqr://${user.uid}/${provider}`, paymentKeyLabel: saved.paymentKeyLabel, beneficiaryName: saved.beneficiaryName || user.displayName, file: null }
+        }
         return next
       })
+      if (profileSettings.defaultQrProvider) setSelectedProvider(profileSettings.defaultQrProvider)
     } catch (e) { setError(errorText(e)) }
   }
   useEffect(() => { if (db) void refresh() }, [user.uid])
@@ -337,8 +349,9 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
     const methods: PaymentMethod[] = []
     for (const wallet of walletProviders) {
       const draft = walletDrafts[wallet.id]
-      const qrImageUrl = draft.file ? await uploadQr(user.uid, draft.file) : draft.qrImageUrl
-      if (qrImageUrl) methods.push({ provider: wallet.id, qrImageUrl, paymentKeyLabel: draft.paymentKeyLabel.trim(), beneficiaryName: draft.beneficiaryName.trim() || user.displayName })
+      const saved = wallet.id === 'OTHER' ? null : merchantSettings.wallets[wallet.id]
+      const qrImageUrl = saved ? `veripagoqr://${user.uid}/${wallet.id}` : draft.file ? await uploadQr(user.uid, draft.file) : draft.qrImageUrl
+      if (qrImageUrl) methods.push({ provider: wallet.id, qrImageUrl, paymentKeyLabel: saved?.paymentKeyLabel ?? draft.paymentKeyLabel.trim(), beneficiaryName: saved?.beneficiaryName || draft.beneficiaryName.trim() || user.displayName })
     }
     if (!methods.length) throw new Error('Configura al menos un QR de Nequi, DaviPlata o Bre-B.')
     return methods
@@ -362,7 +375,9 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
         linkId = created.id
       }
       const result = await createCheckout({ linkId, items: checkoutItems, customerName: 'Cliente en mostrador', customerPhone: '', checkoutChannel: 'WEB_IN_SITU_QR', paymentProvider: method.provider })
-      setQrModal({ url: method.qrImageUrl, code: result.orderCode, total: result.totalAmount, paymentProvider: method.provider, paymentKeyLabel: method.paymentKeyLabel })
+      const qrSource = method.qrImageUrl.startsWith('veripagoqr://') ? await getPublicMerchantQr(user.uid, method.provider) : method.qrImageUrl
+      if (!qrSource) throw new Error('El QR seleccionado no está disponible. Vuelve a cargarlo en Perfil.')
+      setQrModal({ url: qrSource, code: result.orderCode, total: result.totalAmount, paymentProvider: method.provider, paymentKeyLabel: method.paymentKeyLabel })
       await refresh()
     } catch (e) { setError(errorText(e)) }
     finally { setWorking(false) }
@@ -375,13 +390,16 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
 
   const createShareLink = async () => {
     if (!checkoutItems.length) { setError('Agrega al menos un producto del catálogo y deja una cantidad mayor que cero antes de compartir.'); return }
+    const customerNumber = normalizeMerchantWhatsapp(customerWhatsapp)
+    if (!customerNumber) { setError('Ingresa un WhatsApp colombiano de 10 dígitos para el cliente.'); return }
+    if (!normalizeMerchantWhatsapp(merchantSettings.whatsappNumber)) { setError('Guarda primero el WhatsApp del comercio en Perfil.'); return }
     setWorking(true); setError('')
     try {
       const methods = await saveWalletMethods()
       const primary = methods.find((item) => item.provider === selectedProvider) ?? methods[0]
       const created = await createPaymentLink({ slug: `${slugify(title) || 'pedido'}-${Math.random().toString(36).slice(2, 6)}`, title, defaultMode: 'WHATSAPP_LINK', schemaJson: { products: checkoutProducts, captureCustomerInfo: true }, qrImageUrl: primary.qrImageUrl, paymentKeyLabel: primary.paymentKeyLabel, beneficiaryName: primary.beneficiaryName, paymentProvider: primary.provider, paymentMethods: methods })
       const url = `${window.location.origin}/VeriPago/${created.slug}`
-      window.open(`https://wa.me/?text=${encodeURIComponent(`Hola, completa tu pedido de ${title}: ${url}`)}`, '_blank', 'noopener,noreferrer')
+      window.open(`https://wa.me/${customerNumber.replace('+', '')}?text=${encodeURIComponent(`Hola, completa tu pedido de ${title}: ${url}`)}`, '_blank', 'noopener,noreferrer')
       await refresh()
       setTab('links')
     } catch (e) { setError(errorText(e)) }
@@ -394,28 +412,34 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
 
   const filteredOrders = orders.filter((order) => `${order.customerName} ${order.orderCode}`.toLowerCase().includes(filter.toLowerCase()))
   const paidTotal = orders.filter((order) => order.paymentStatus.startsWith('VERIFIED')).reduce((sum, order) => sum + order.totalAmount, 0)
-  const updateWalletDraft = (provider: PaymentProvider, changes: Partial<WalletDraft>) => setWalletDrafts((drafts) => ({ ...drafts, [provider]: { ...drafts[provider], ...changes } }))
 
   return <DashboardShell user={user} eyebrow="ESPACIO COMERCIANTE" title="Tu negocio, en orden." subtitle="Cobra sin fricción y entrega con la tranquilidad de un pago verificado.">
     <div className="dashboard-stats"><Stat icon={<Wallet />} label="Recaudado verificado" value={formatCOP(paidTotal)} tone="green" /><Stat icon={<Clock3 />} label="Por confirmar" value={`${orders.filter((o) => o.paymentStatus === 'PENDING').length} pedidos`} tone="purple" /><Stat icon={<Link2 />} label="Enlaces activos" value={`${links.filter((l) => l.isActive).length}`} tone="blue" /></div>
-    <div className="dashboard-tabs"><button className={tab === 'cobrar' ? 'active' : ''} onClick={() => setTab('cobrar')}><QrCode size={16} /> Cobrar</button><button className={tab === 'pedidos' ? 'active' : ''} onClick={() => setTab('pedidos')}><PackageCheck size={16} /> Pedidos <span className="tab-count">{orders.length}</span></button><button className={tab === 'productos' ? 'active' : ''} onClick={() => setTab('productos')}><Store size={16} /> Productos <span className="tab-count">{products.length}</span></button><button className={tab === 'links' ? 'active' : ''} onClick={() => setTab('links')}><Link2 size={16} /> Mis enlaces</button></div>
+    <div className="dashboard-tabs"><button className={tab === 'cobrar' ? 'active' : ''} onClick={() => setTab('cobrar')}><QrCode size={16} /> Cobrar</button><button className={tab === 'pedidos' ? 'active' : ''} onClick={() => setTab('pedidos')}><PackageCheck size={16} /> Pedidos <span className="tab-count">{orders.length}</span></button><button className={tab === 'productos' ? 'active' : ''} onClick={() => setTab('productos')}><Store size={16} /> Productos <span className="tab-count">{products.length}</span></button><button className={tab === 'perfil' ? 'active' : ''} onClick={() => setTab('perfil')}><CircleHelp size={16} /> Perfil</button><button className={tab === 'links' ? 'active' : ''} onClick={() => setTab('links')}><Link2 size={16} /> Mis enlaces</button></div>
     {error && <div className="inline-error">{error}</div>}
     {tab === 'cobrar' && <div className="merchant-grid"><section className="panel composer-panel"><div className="panel-heading"><span className="panel-heading-icon"><QrCode size={20} /></span><div><h2>Arma un cobro</h2><p>Configura el valor y elige cómo cobrar.</p></div></div>
       <label className="field-label">Nombre del pedido<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ej. Almuerzo ejecutivo" /></label>
       <div className="charge-product-picker"><select value={selectedProductId} onChange={(event) => setSelectedProductId(event.target.value)} aria-label="Producto del catálogo"><option value="">{products.length ? 'Selecciona un producto' : 'Primero agrega productos al catálogo'}</option>{products.map((item) => <option key={item.id} value={item.id}>{item.name} · {formatCOP(item.priceWithVat)}</option>)}</select><button className="button button-small button-outline" onClick={addProduct} disabled={!selectedProductId || cart.length >= 50}><Plus size={14} /> Agregar</button></div>
       {cartLines.length ? <div className="charge-lines" aria-label="Productos del pedido">{cartLines.map(({ product: item, qty: quantity }) => <div className="charge-line" key={item.id}><div className="charge-line-product"><b>{item.name}</b><small>{formatCOP(item.priceWithVat)} por unidad</small></div><button className="charge-qty-button" aria-label={`Disminuir ${item.name}`} onClick={() => updateProductQuantity(item.id, quantity - 1)}>−</button><span className="charge-qty-value">{quantity}</span><button className="charge-qty-button" aria-label={`Aumentar ${item.name}`} disabled={quantity >= 100} onClick={() => updateProductQuantity(item.id, quantity + 1)}>+</button><button className="charge-remove-button" aria-label={`Quitar ${item.name}`} onClick={() => updateProductQuantity(item.id, 0)}>×</button><strong>{formatCOP(item.priceWithVat * quantity)}</strong></div>)}</div> : <p className="charge-empty">Agrega uno o varios productos desde tu catálogo. Puedes retirar todos antes de crear el cobro.</p>}
       <div className="composer-total"><span>Total del pedido</span><b>{formatCOP(total)}</b></div>
-      <div className="wallet-editor-grid">{walletProviders.slice(0, 3).map((wallet) => { const draft = walletDrafts[wallet.id]; const inputId = `qr-upload-${wallet.id}`; return <div className={`wallet-config-card${selectedProvider === wallet.id ? ' selected' : ''}`} key={wallet.id}>
-        <PaymentProviderChoice provider={wallet.id} selected={selectedProvider === wallet.id} onSelect={() => setSelectedProvider(wallet.id)} />
-        <input id={inputId} type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => updateWalletDraft(wallet.id, { file: e.target.files?.[0] ?? null })} />
-        <label htmlFor={inputId} className="qr-upload-box">{draft.file ? <><BadgeCheck size={16} /><span>{draft.file.name}</span></> : draft.qrImageUrl ? <><BadgeCheck size={16} /><span>QR configurado</span></> : <><Plus size={16} /><span>Subir QR {wallet.label}</span><small>PNG, JPG o WebP · hasta 2 MB</small></>}</label>
-        <input className="wallet-text-input" value={draft.beneficiaryName} onChange={(e) => updateWalletDraft(wallet.id, { beneficiaryName: e.target.value })} placeholder="Titular" aria-label={`Titular de ${wallet.label}`} />
-        <input className="wallet-text-input" value={draft.paymentKeyLabel} onChange={(e) => updateWalletDraft(wallet.id, { paymentKeyLabel: e.target.value })} placeholder="Llave o número" aria-label={`Llave o número de ${wallet.label}`} />
-      </div>})}</div>
-      <div className="dual-actions"><button className="button button-primary" onClick={createQrOrder} disabled={working}><QrCode size={17} /> Mostrar QR</button><button className="button button-whatsapp" onClick={createShareLink} disabled={working}><span className="wa-mark">◉</span> Compartir por WhatsApp</button></div><p className="helper-line"><ShieldCheck size={14} /> Tu dinero llega directo a tu billetera. 0% comisión de VeriPago; Nequi, DaviPlata o Bre-B podrían cobrar la suya.</p>
+      <div className="charge-wallet-choices">{walletProviders.slice(0, 3).map((wallet) => { const configured = walletDrafts[wallet.id].qrImageUrl !== '' || (wallet.id !== 'OTHER' && !!merchantSettings.wallets[wallet.id]); return <PaymentProviderChoice key={wallet.id} provider={wallet.id} selected={selectedProvider === wallet.id} onSelect={() => { if (configured) setSelectedProvider(wallet.id) }} disabled={!configured} logoOnly /> })}</div>
+      <label className="field-label">WhatsApp del cliente<input inputMode="tel" value={customerWhatsapp} onChange={(event) => setCustomerWhatsapp(event.target.value.replace(/[^\d+ ]/g, '').slice(0, 20))} placeholder="300 000 00 00" /></label>
+      <div className="dual-actions"><button className="button button-primary" onClick={createQrOrder} disabled={working || !checkoutItems.length}><QrCode size={17} /> Mostrar QR</button><button className="button button-whatsapp" onClick={createShareLink} disabled={working || !checkoutItems.length}><span className="wa-mark">◉</span> Compartir por WhatsApp</button></div><p className="helper-line"><ShieldCheck size={14} /> Tu dinero llega directo a tu billetera. 0% comisión de VeriPago; Nequi, DaviPlata o Bre-B podrían cobrar la suya.</p>
     </section><section className="panel insight-panel"><div className="panel-heading"><span className="panel-heading-icon violet"><Bell size={20} /></span><div><h2>Así funciona tu cobro</h2><p>VeriPago acompaña cada paso.</p></div></div><div className="timeline"><div className="timeline-step done"><span><Check size={14} /></span><div><b>Armas el pedido</b><small>Agrega productos, cantidad y valor.</small></div></div><div className="timeline-step done"><span><QrCode size={14} /></span><div><b>El cliente transfiere</b><small>Escanea tu QR y paga directo a tu cuenta.</small></div></div><div className="timeline-step"><span><Bell size={14} /></span><div><b>VeriPago te avisa</b><small>La app confirma el pago y te lo anuncia.</small></div></div><div className="timeline-step"><span><Truck size={14} /></span><div><b>Entregas con confianza</b><small>Marca el pedido entregado cuando quieras.</small></div></div></div><div className="device-state"><span className="device-symbol"><Smartphone size={20} /></span><span><b>App VeriPago para Android</b><small>Vincula tu celular receptor</small></span><span className="device-offline"><i /> Por configurar</span></div><div className="qr-tip"><ShieldCheck size={18} /><span>VeriPago solo lee las notificaciones de pago. Nunca pedimos tu clave bancaria.</span></div></section></div>}
     {tab === 'pedidos' && <OrderTable orders={filteredOrders} filter={filter} setFilter={setFilter} markDelivered={markDelivered} exportEnabled />}
     {tab === 'productos' && <div className="catalog-layout"><MerchantCatalogPanel user={user} products={products} onProductsChanged={setProducts} /><MerchantAdjustmentsPanel user={user} value={adjustments} onChange={setAdjustments} /></div>}
+    {tab === 'perfil' && <MerchantProfilePanel user={user} value={merchantSettings} onChange={(settings) => {
+      setMerchantSettings(settings)
+      setWalletDrafts((drafts) => {
+        const next = { ...drafts }
+        for (const provider of ['NEQUI', 'DAVIPLATA', 'BRE_B'] as const) {
+          const qr = settings.wallets[provider]
+          next[provider] = qr ? { qrImageUrl: `veripagoqr://${user.uid}/${provider}`, paymentKeyLabel: qr.paymentKeyLabel, beneficiaryName: qr.beneficiaryName, file: null } : emptyWalletDraft()
+        }
+        return next
+      })
+      if (settings.defaultQrProvider) setSelectedProvider(settings.defaultQrProvider)
+    }} />}
     {tab === 'links' && <section className="panel"><div className="panel-heading"><span className="panel-heading-icon"><Link2 size={20} /></span><div><h2>Enlaces de cobro</h2><p>Comparte pedidos por WhatsApp o redes.</p></div><button className="button button-small button-outline" onClick={() => setTab('cobrar')}><Plus size={15} /> Crear enlace</button></div>{links.length ? <div className="link-list">{links.map((link) => <div className="link-row" key={link.id}><span className="link-row-icon"><Link2 size={16} /></span><div><b>{link.title}</b><small>{link.defaultMode === 'WHATSAPP_LINK' ? 'Enlace para compartir' : 'Cobro en mostrador'} · {link.slug}</small></div><a className="button button-small button-outline" href={`${window.location.origin}/VeriPago/${link.slug}`} target="_blank" rel="noreferrer">Abrir <ArrowRight size={14} /></a></div>)}</div> : <EmptyState title="Aún no tienes enlaces" body="Configura un pedido y compártelo con tus clientes por WhatsApp." action={() => setTab('cobrar')} />}</section>}
     {qrModal && <QrPaymentModal value={qrModal} onClose={() => setQrModal(null)} />}
   </DashboardShell>
