@@ -49,7 +49,11 @@ class MerchantPricingTest {
     fun `normalizes Colombian WhatsApp numbers and rejects invalid values`() {
         assertEquals("+573001234567", normalizeWhatsappNumber("300 123 4567"))
         assertEquals("+573001234567", normalizeWhatsappNumber("+57 300 123 4567"))
+        assertEquals("+573246864991", normalizeWhatsappNumber("3246864991"))
+        assertEquals("+573246864991", normalizeWhatsappNumber("+57 (324) 686-4991"))
         assertNull(normalizeWhatsappNumber("12345"))
+        assertNull(normalizeWhatsappNumber("+1 555 123 4567"))
+        assertNull(normalizeWhatsappNumber("57324686499"))
     }
 
     @Test

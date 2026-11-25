@@ -1765,12 +1765,11 @@ private fun serializeChargeItems(lines: List<ChargeDraftLine>, perProduct: Merch
 
 internal fun normalizeWhatsappNumber(raw: String): String? {
     val digits = raw.filter(Char::isDigit)
-    val international = when {
-        digits.length == 10 && digits.startsWith('3') -> "57$digits"
-        digits.length in 11..15 -> digits
-        else -> return null
+    return when {
+        digits.length == 10 && digits.startsWith('3') -> "+57$digits"
+        digits.length == 12 && digits.startsWith("57") && digits[2] == '3' -> "+$digits"
+        else -> null
     }
-    return "+$international"
 }
 
 internal fun formatColombianWhatsappNumber(raw: String): String {
