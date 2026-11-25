@@ -67,6 +67,7 @@ import androidx.compose.material3.Divider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
@@ -110,6 +111,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.lantonium.veripago.ui.components.AppButton
 import com.lantonium.veripago.ui.components.AppCard
 import com.lantonium.veripago.ui.components.AppOutlinedButton
@@ -364,6 +368,21 @@ fun VeriPagoApp(activity: Activity) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var listenerAccessGranted by remember { mutableStateOf(isPaymentListenerAccessGranted(context)) }
+
+    DisposableEffect(activity, profile?.uid, profile?.role) {
+        val role = profile?.role
+        val lifecycleOwner = activity as? LifecycleOwner
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val granted = isPaymentListenerAccessGranted(context)
+                listenerAccessGranted = granted
+                if (role == "COMERCIANTE" && granted) startPaymentListener(context)
+            }
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
+    }
 
     DisposableEffect(profile?.uid, profile?.role) {
         val merchantId = profile?.takeIf { it.role == "COMERCIANTE" && !isDemoMerchant(it) }?.uid
@@ -595,14 +614,26 @@ fun VeriPagoApp(activity: Activity) {
                     }
                 }
                 composable("acerca") { AboutScreen() }
-                composable("perfil") { profile?.let { ProfileScreen(it) } }
+                composable("perfil") { profile?.let {
+                    ProfileScreen(
+                        it,
+                        paymentListenerAccessGranted = listenerAccessGranted,
+                        onOpenNotificationSettings = { openPaymentListenerSettings(context) },
+                    )
+                } }
                 composable("pedidos") { profile?.let { OrdersScreen(it, demoOrders, { demoOrders = it }) } }
                 composable("catalogo") {
                     profile?.takeIf { it.role == "COMERCIANTE" }?.let { merchant ->
                         MerchantCatalogScreen(merchant, catalogProducts, catalogLoadError, compact = keyboardVisible) { catalogProducts = it }
                     }
                 }
-                composable("estado") { ListenerStatusScreen(isDemo = profile?.let(::isDemoMerchant) == true) }
+                composable("estado") {
+                    ListenerStatusScreen(
+                        isDemo = profile?.let(::isDemoMerchant) == true,
+                        allowed = listenerAccessGranted,
+                        onOpenSettings = { openPaymentListenerSettings(context) },
+                    )
+                }
                 composable("reglas") { if (profile?.role == "ADMINISTRADOR") AdminRulesScreen() else profile?.let { MerchantScreen(it, demoOrders, { demoOrders = it }, catalogProducts, catalogLoadError, { nav.navigate("catalogo") }, onError = { error = it }) } }
                 composable("usuarios") { if (profile?.role == "ADMINISTRADOR") AdminUsersScreen(profile!!) else profile?.let { MerchantScreen(it, demoOrders, { demoOrders = it }, catalogProducts, catalogLoadError, { nav.navigate("catalogo") }, onError = { error = it }) } }
                 composable("plataforma") { if (profile?.role == "ADMINISTRADOR") AdminPlatformScreen() else profile?.let { MerchantScreen(it, demoOrders, { demoOrders = it }, catalogProducts, catalogLoadError, { nav.navigate("catalogo") }, onError = { error = it }) } }
@@ -725,7 +756,11 @@ private fun FeatureLine(icon: androidx.compose.ui.graphics.vector.ImageVector, l
 }
 
 @Composable
-private fun ProfileScreen(profile: UserProfile) {
+private fun ProfileScreen(
+    profile: UserProfile,
+    paymentListenerAccessGranted: Boolean,
+    onOpenNotificationSettings: () -> Boolean,
+) {
     val isDemo = isDemoMerchant(profile)
     val keyboardVisible = rememberKeyboardVisible()
     val scope = rememberCoroutineScope()
@@ -742,6 +777,7 @@ private fun ProfileScreen(profile: UserProfile) {
     var uploadingQrProvider by remember { mutableStateOf("") }
     var qrMessage by remember { mutableStateOf("") }
     var qrMessageIsError by remember { mutableStateOf(false) }
+    var notificationSettingsMessage by remember { mutableStateOf("") }
     LaunchedEffect(profile.uid, isDemo) {
         if (!isDemo && profile.role == "COMERCIANTE") {
             runCatching {
@@ -911,6 +947,42 @@ private fun ProfileScreen(profile: UserProfile) {
                                     Text("Principal", color = if (method != null) Navy else Muted, fontSize = VeriType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
+                        }
+                    }
+                    if (!isDemo) {
+                        HorizontalDivider(color = Color(0xFFE0E7F0))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Icon(
+                                Icons.Default.NotificationsActive,
+                                contentDescription = null,
+                                tint = if (paymentListenerAccessGranted) Green else Color(0xFFB77C36),
+                                modifier = Modifier.size(19.dp),
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    if (paymentListenerAccessGranted) "Lectura de pagos activada" else "Activa la lectura de pagos",
+                                    color = Navy,
+                                    fontSize = DesignTokens.bodyText,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "VeriPago lee avisos de abonos de tus billeteras.",
+                                    color = Muted,
+                                    fontSize = DesignTokens.fieldLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            TextButton(onClick = {
+                                notificationSettingsMessage = if (onOpenNotificationSettings()) "" else "No se pudieron abrir los ajustes del teléfono."
+                            }) {
+                                Text(if (paymentListenerAccessGranted) "Administrar" else "Activar", fontSize = DesignTokens.fieldLabel, maxLines = 1)
+                            }
+                        }
+                        if (notificationSettingsMessage.isNotBlank()) {
+                            Text(notificationSettingsMessage, color = Color(0xFFB54743), fontSize = DesignTokens.fieldLabel, maxLines = 1)
                         }
                     }
                     if (qrMessage.isNotBlank()) Text(qrMessage, color = if (qrMessageIsError) Color(0xFFB54743) else Green, fontSize = DesignTokens.bodyText, maxLines = 2)
@@ -1842,13 +1914,13 @@ private fun OrdersScreen(profile: UserProfile, demoOrders: List<OrderEntity>, on
 }
 
 @Composable
-private fun ListenerStatusScreen(isDemo: Boolean = false) {
+private fun ListenerStatusScreen(
+    isDemo: Boolean = false,
+    allowed: Boolean,
+    onOpenSettings: () -> Boolean,
+) {
     val context = LocalContext.current
-    var allowed by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        val listeners = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners").orEmpty()
-        allowed = listeners.contains(context.packageName)
-    }
+    var settingsError by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Color(0xFFF5F7FA)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (isDemo) DemoNotice()
         Text("CELULAR RECEPTOR", color = Color(0xFF3473CC), fontSize = DesignTokens.bodyText, letterSpacing = 1.1.sp, fontWeight = FontWeight.Bold)
@@ -1859,8 +1931,9 @@ private fun ListenerStatusScreen(isDemo: Boolean = false) {
                 Text("VeriPago solo lee el texto de las notificaciones de abonos. Nunca solicita claves ni acceso dentro de tu banco.", color = Muted, fontSize = DesignTokens.bodyText, lineHeight = 20.sp)
                 if (isDemo) Text("La demostración no solicita ni modifica permisos del teléfono.", color = Muted, fontSize = DesignTokens.bodyText)
                 else {
-                    Button(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }, modifier = Modifier.fillMaxWidth()) { Text(if (allowed) "Administrar permiso" else "Activar escucha bancaria") }
+                    Button(onClick = { settingsError = !onOpenSettings() }, modifier = Modifier.fillMaxWidth()) { Text(if (allowed) "Administrar permiso" else "Activar escucha bancaria") }
                     if (allowed) OutlinedButton(onClick = { startPaymentListener(context) }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.NotificationsActive, null); Spacer(Modifier.width(6.dp)); Text("Reanudar escucha") }
+                    if (settingsError) Text("No se pudieron abrir los ajustes del teléfono.", color = Color(0xFFB54743), fontSize = DesignTokens.bodyText)
                 }
             }
         }
@@ -2311,21 +2384,25 @@ private fun formatCop(value: Long): String = "\$ ${NumberFormat.getIntegerInstan
 
 private fun startPaymentListener(context: android.content.Context) {
     val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners").orEmpty()
-    if (enabled.contains(context.packageName)) {
+    if (hasPaymentListenerAccess(enabled, context.packageName)) {
         androidx.core.content.ContextCompat.startForegroundService(context, Intent(context, PaymentMonitorService::class.java))
     }
 }
 
+private fun isPaymentListenerAccessGranted(context: android.content.Context): Boolean {
+    val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+    return hasPaymentListenerAccess(enabled, context.packageName)
+}
+
+private fun openPaymentListenerSettings(context: android.content.Context): Boolean = runCatching {
+    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+}.isSuccess
+
 private fun requestPaymentListenerAccess(context: android.content.Context) {
-    val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners").orEmpty()
-    if (enabled.contains(context.packageName)) {
+    if (isPaymentListenerAccessGranted(context)) {
         startPaymentListener(context)
         return
     }
-    runCatching {
-        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-    }.onFailure {
-        // The user can still grant this later from Android settings.
-    }
+    openPaymentListenerSettings(context)
 }
 
