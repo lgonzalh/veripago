@@ -81,5 +81,8 @@ export interface OrderRecord {
   checkoutChannel: string
   paymentStatus: PaymentStatus
   deliveryStatus: DeliveryStatus
+  deliveredItemIndexes?: number[]
+  localUpdatedAt?: number
+  serverUpdatedAt?: { toDate: () => Date } | Date
   createdAt?: { toDate: () => Date } | Date
 }

@@ -1,6 +1,6 @@
 import { signInWithPopup } from 'firebase/auth'
 import {
-  collection, doc, getDoc, getDocs, onSnapshot, orderBy, query, serverTimestamp,
+  arrayUnion, collection, doc, getDoc, getDocs, onSnapshot, orderBy, query, serverTimestamp,
   runTransaction, updateDoc, where, type Unsubscribe,
 } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
@@ -123,7 +123,38 @@ export async function getOrders(uid: string, role: Role) {
 
 export async function markOrderDelivered(orderId: string) {
   const { db } = requireServices()
-  await updateDoc(doc(db, 'orders', orderId), { deliveryStatus: 'DELIVERED', serverUpdatedAt: serverTimestamp() })
+  const orderRef = doc(db, 'orders', orderId)
+  const order = await getDoc(orderRef)
+  if (!order.exists()) throw new Error('No se encontró el pedido.')
+  const data = order.data()
+  if (!['VERIFIED_AUTO', 'VERIFIED_MANUAL'].includes(data.paymentStatus)) throw new Error('Solo puedes cerrar pedidos con pago verificado.')
+  const items = Array.isArray(data.items) ? data.items : []
+  const delivered = Array.isArray(data.deliveredItemIndexes) ? data.deliveredItemIndexes : []
+  const allIndexesMarked = items.length > 0 && items.every((_, index) => delivered.includes(index))
+  if (!allIndexesMarked || delivered.length !== items.length || new Set(delivered).size !== items.length) {
+    throw new Error('Marca cada producto como entregado antes de cerrar el pedido.')
+  }
+  if (data.deliveryStatus === 'DELIVERED') return
+  await updateDoc(orderRef, { deliveryStatus: 'DELIVERED', localUpdatedAt: Date.now(), serverUpdatedAt: serverTimestamp() })
+}
+
+export async function markOrderItemDelivered(orderId: string, itemIndex: number) {
+  const { db } = requireServices()
+  const orderRef = doc(db, 'orders', orderId)
+  const order = await getDoc(orderRef)
+  if (!order.exists()) throw new Error('No se encontró el pedido.')
+  const data = order.data()
+  if (!['VERIFIED_AUTO', 'VERIFIED_MANUAL'].includes(data.paymentStatus)) throw new Error('Solo puedes marcar productos de pedidos con pago verificado.')
+  const items = Array.isArray(data.items) ? data.items : []
+  if (!Number.isInteger(itemIndex) || itemIndex < 0 || itemIndex >= items.length) throw new Error('No se encontró el producto del pedido.')
+  const delivered = Array.isArray(data.deliveredItemIndexes) ? data.deliveredItemIndexes : []
+  if (delivered.includes(itemIndex)) return
+  if (data.deliveryStatus === 'DELIVERED') return
+  await updateDoc(orderRef, {
+    deliveredItemIndexes: arrayUnion(itemIndex),
+    localUpdatedAt: Date.now(),
+    serverUpdatedAt: serverTimestamp(),
+  })
 }
 
 export async function uploadQr(uid: string, file: File) {

@@ -22,13 +22,14 @@ import nequiLogo from '../assets/logo_nequi.png'
 import { auth, db, functions, isFirebaseConfigured, storage } from './lib/firebase'
 import {
   createCheckout, createPaymentLink, getApkRelease, getOrders, getPaymentLinkBySlug,
-  getProfile, getPublicMerchantQr, markOrderDelivered, signInWithGoogle, updatePaymentLink, uploadQr, watchCheckoutSession,
+  getProfile, getPublicMerchantQr, markOrderDelivered, markOrderItemDelivered, signInWithGoogle, updatePaymentLink, uploadQr, watchCheckoutSession,
 } from './lib/data'
 import { getMerchantProducts } from './lib/merchantCatalog'
 import { defaultMerchantAdjustments, getMerchantAdjustments } from './lib/merchantAdjustments'
 import { emptyMerchantProfileSettings, getMerchantProfileSettings, normalizeMerchantWhatsapp } from './lib/merchantProfile'
 import type { MerchantProfileSettings } from './lib/merchantProfile'
 import { calculateMerchantTotal, calculateOrderTotal, formatCOP, slugify } from './lib/money'
+import { getDeliveredItemProgress } from './lib/delivery'
 import { parseNotification } from './lib/bankParser'
 import type { MerchantAdjustments, MerchantProduct, OrderRecord, PaymentLink, PaymentMethod, PaymentProvider, PriceAdjustment, Product, Role, UserProfile } from './lib/types'
 
@@ -286,6 +287,7 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
   const [merchantSettings, setMerchantSettings] = useState<MerchantProfileSettings>(emptyMerchantProfileSettings)
   const [error, setError] = useState('')
   const [working, setWorking] = useState(false)
+  const [deliveryWorking, setDeliveryWorking] = useState('')
   const [qrModal, setQrModal] = useState<{ url: string; code: string; total: number; paymentProvider: PaymentProvider; paymentKeyLabel: string } | null>(null)
   const [title, setTitle] = useState('Pedido rápido')
   const [selectedProductId, setSelectedProductId] = useState('')
@@ -409,6 +411,12 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
   const markDelivered = async (orderId: string) => {
     try { await markOrderDelivered(orderId); await refresh() } catch (e) { setError(errorText(e)) }
   }
+  const markItemDelivered = async (orderId: string, itemIndex: number) => {
+    const key = `${orderId}:${itemIndex}`
+    setDeliveryWorking(key)
+    try { await markOrderItemDelivered(orderId, itemIndex); await refresh() } catch (e) { setError(errorText(e)) }
+    finally { setDeliveryWorking('') }
+  }
 
   const filteredOrders = orders.filter((order) => `${order.customerName} ${order.orderCode}`.toLowerCase().includes(filter.toLowerCase()))
   const paidTotal = orders.filter((order) => order.paymentStatus.startsWith('VERIFIED')).reduce((sum, order) => sum + order.totalAmount, 0)
@@ -426,7 +434,7 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
       <label className="field-label">WhatsApp del cliente<input inputMode="tel" value={customerWhatsapp} onChange={(event) => setCustomerWhatsapp(event.target.value.replace(/[^\d+ ]/g, '').slice(0, 20))} placeholder="300 000 00 00" /></label>
       <div className="dual-actions"><button className="button button-primary" onClick={createQrOrder} disabled={working || !checkoutItems.length}><QrCode size={17} /> Mostrar QR</button><button className="button button-whatsapp" onClick={createShareLink} disabled={working || !checkoutItems.length}><span className="wa-mark">◉</span> Compartir por WhatsApp</button></div><p className="helper-line"><ShieldCheck size={14} /> Tu dinero llega directo a tu billetera. 0% comisión de VeriPago; Nequi, DaviPlata o Bre-B podrían cobrar la suya.</p>
     </section><section className="panel insight-panel"><div className="panel-heading"><span className="panel-heading-icon violet"><Bell size={20} /></span><div><h2>Así funciona tu cobro</h2><p>VeriPago acompaña cada paso.</p></div></div><div className="timeline"><div className="timeline-step done"><span><Check size={14} /></span><div><b>Armas el pedido</b><small>Agrega productos, cantidad y valor.</small></div></div><div className="timeline-step done"><span><QrCode size={14} /></span><div><b>El cliente transfiere</b><small>Escanea tu QR y paga directo a tu cuenta.</small></div></div><div className="timeline-step"><span><Bell size={14} /></span><div><b>VeriPago te avisa</b><small>La app confirma el pago y te lo anuncia.</small></div></div><div className="timeline-step"><span><Truck size={14} /></span><div><b>Entregas con confianza</b><small>Marca el pedido entregado cuando quieras.</small></div></div></div><div className="device-state"><span className="device-symbol"><Smartphone size={20} /></span><span><b>App VeriPago para Android</b><small>Vincula tu celular receptor</small></span><span className="device-offline"><i /> Por configurar</span></div><div className="qr-tip"><ShieldCheck size={18} /><span>VeriPago solo lee las notificaciones de pago. Nunca pedimos tu clave bancaria.</span></div></section></div>}
-    {tab === 'pedidos' && <OrderTable orders={filteredOrders} filter={filter} setFilter={setFilter} markDelivered={markDelivered} exportEnabled />}
+    {tab === 'pedidos' && <OrderTable orders={filteredOrders} filter={filter} setFilter={setFilter} markItemDelivered={markItemDelivered} deliveryWorking={deliveryWorking} markDelivered={markDelivered} exportEnabled />}
     {tab === 'productos' && <div className="catalog-layout"><MerchantCatalogPanel user={user} products={products} onProductsChanged={setProducts} /><MerchantAdjustmentsPanel user={user} value={adjustments} onChange={setAdjustments} /></div>}
     {tab === 'perfil' && <MerchantProfilePanel user={user} value={merchantSettings} onChange={(settings) => {
       setMerchantSettings(settings)
@@ -445,7 +453,7 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
   </DashboardShell>
 }
 
-function OrderTable({ orders, filter, setFilter, markDelivered, exportEnabled = false }: { orders: OrderRecord[]; filter: string; setFilter: (value: string) => void; markDelivered?: (id: string) => void; exportEnabled?: boolean }) {
+function OrderTable({ orders, filter, setFilter, markItemDelivered, deliveryWorking = '', markDelivered, exportEnabled = false }: { orders: OrderRecord[]; filter: string; setFilter: (value: string) => void; markItemDelivered?: (id: string, itemIndex: number) => void; deliveryWorking?: string; markDelivered?: (id: string) => void; exportEnabled?: boolean }) {
   const exportCsv = () => {
     const rows = [['Código', 'Cliente', 'Teléfono', 'Total ($)', 'Pago', 'Entrega'], ...orders.map((order) => [order.orderCode, order.customerName, order.customerPhone, String(order.totalAmount), order.paymentStatus, order.deliveryStatus])]
     const csv = rows.map((row) => row.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(',')).join('\r\n')
@@ -469,7 +477,22 @@ function OrderTable({ orders, filter, setFilter, markDelivered, exportEnabled = 
     const url = URL.createObjectURL(new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
     const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'veripago-pedidos.xlsx'; anchor.click(); URL.revokeObjectURL(url)
   }
-  return <section className="panel orders-panel"><div className="panel-heading"><span className="panel-heading-icon"><PackageCheck size={20} /></span><div><h2>Pedidos y entregas</h2><p>Confirma lo recibido y sigue cada entrega.</p></div><input className="search-input" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Buscar cliente o código" />{exportEnabled && <div className="export-actions"><button className="button button-small button-outline" onClick={exportExcel}><FileDown size={14} /> Excel</button><button className="button button-small button-outline" onClick={exportCsv}><FileDown size={14} /> CSV</button></div>}</div>{orders.length ? <div className="table-wrap"><table><thead><tr><th>Pedido</th><th>Cliente</th><th>Total</th><th>Pago</th><th>Entrega</th><th /></tr></thead><tbody>{orders.map((order) => <tr key={order.id}><td><b>{order.orderCode}</b><small>{order.createdAt ? dateLabel(order.createdAt) : 'Hoy'}</small></td><td>{order.customerName || 'Cliente mostrador'}</td><td><b>{formatCOP(order.totalAmount)}</b></td><td><PaymentPill status={order.paymentStatus} /></td><td>{order.deliveryStatus === 'DELIVERED' ? <span className="delivered-label"><Check size={14} /> Entregado</span> : 'Por entregar'}</td><td>{markDelivered && order.paymentStatus.startsWith('VERIFIED') && order.deliveryStatus !== 'DELIVERED' && <button className="text-action" onClick={() => markDelivered(order.id)}>Marcar entregado <ArrowRight size={14} /></button>}</td></tr>)}</tbody></table></div> : <EmptyState title="Tus pedidos aparecerán aquí" body="Cuando empieces a cobrar, podrás seguir pagos y entregas en tiempo real." action={() => setFilter('')} />}</section>
+  return <section className="panel orders-panel"><div className="panel-heading"><span className="panel-heading-icon"><PackageCheck size={20} /></span><div><h2>Pedidos y entregas</h2><p>Confirma lo recibido y sigue cada entrega.</p></div><input className="search-input" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Buscar cliente o código" />{exportEnabled && <div className="export-actions"><button className="button button-small button-outline" onClick={exportExcel}><FileDown size={14} /> Excel</button><button className="button button-small button-outline" onClick={exportCsv}><FileDown size={14} /> CSV</button></div>}</div>{orders.length ? <div className="table-wrap"><table><thead><tr><th>Pedido</th><th>Cliente</th><th>Total</th><th>Pago</th><th>Productos entregados</th><th>Entrega</th></tr></thead><tbody>{orders.map((order) => {
+    const items = Array.isArray(order.items) ? order.items : []
+    const progress = getDeliveredItemProgress(items.length, order.deliveredItemIndexes)
+    const canUpdateItems = Boolean(markItemDelivered) && order.paymentStatus.startsWith('VERIFIED') && order.deliveryStatus !== 'DELIVERED'
+    return <tr key={order.id}>
+      <td><b>{order.orderCode}</b><small>{order.createdAt ? dateLabel(order.createdAt) : 'Hoy'}</small></td>
+      <td>{order.customerName || 'Cliente mostrador'}</td>
+      <td><b>{formatCOP(order.totalAmount)}</b></td>
+      <td><PaymentPill status={order.paymentStatus} /></td>
+      <td><div className="order-item-delivery-list">{items.length ? items.map((item, index) => <label key={`${item.name}-${index}`} className={order.deliveredItemIndexes?.includes(index) ? 'is-delivered' : ''}>
+        <input type="checkbox" checked={order.deliveredItemIndexes?.includes(index) ?? false} disabled={!canUpdateItems || order.deliveredItemIndexes?.includes(index) || deliveryWorking === `${order.id}:${index}`} onChange={() => markItemDelivered?.(order.id, index)} aria-label={`Producto entregado: ${item.name}`} />
+        <span><b>{item.name}</b><small>{item.qty} × {formatCOP(item.unitPrice)}</small></span>
+      </label>) : <small>Sin detalle de productos</small>}</div></td>
+      <td><div className="order-delivery-status">{order.deliveryStatus === 'DELIVERED' ? <span className="delivered-label"><Check size={14} /> Entregado</span> : <><span>{progress.deliveredCount} de {progress.itemCount}</span>{markDelivered && progress.allDelivered && order.paymentStatus.startsWith('VERIFIED') && <button className="text-action" onClick={() => markDelivered(order.id)}>Cerrar pedido <ArrowRight size={14} /></button>}</>}</div></td>
+    </tr>
+  })}</tbody></table></div> : <EmptyState title="Tus pedidos aparecerán aquí" body="Cuando empieces a cobrar, podrás seguir pagos y entregas en tiempo real." action={() => setFilter('')} />}</section>
 }
 
 function QrPaymentModal({ value, onClose }: { value: { url: string; code: string; total: number; paymentProvider: PaymentProvider; paymentKeyLabel: string }; onClose: () => void }) {
