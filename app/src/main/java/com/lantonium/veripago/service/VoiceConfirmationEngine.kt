@@ -12,6 +12,7 @@ class VoiceConfirmationEngine(context: Context) : TextToSpeech.OnInitListener {
     private val numberFormat = NumberFormat.getIntegerInstance(locale)
     private val engine = TextToSpeech(context.applicationContext, this)
     private val lifecycleLock = Any()
+    private val announcementGate = VoiceAnnouncementGate()
     @Volatile private var ready = false
     private var testPending = false
 
@@ -27,14 +28,19 @@ class VoiceConfirmationEngine(context: Context) : TextToSpeech.OnInitListener {
                 ready = true
                 testPending.also { testPending = false }
             }
+            announcementGate.markReady().forEach(::speakPaymentAnnouncement)
             if (shouldPlayTest) speakTestAnnouncement()
         }
     }
 
     fun announce(amount: Long, customerName: String) {
+        announcementGate.submit(PaymentAnnouncement(amount, customerName)).forEach(::speakPaymentAnnouncement)
+    }
+
+    private fun speakPaymentAnnouncement(announcement: PaymentAnnouncement) {
         if (!ready) return
-        val recipient = customerName.trim().ifBlank { "pedido pendiente" }
-        val text = "VeriPago: recibiste ${numberFormat.format(amount)} pesos, pedido de $recipient"
+        val recipient = announcement.customerName.trim().ifBlank { "pedido pendiente" }
+        val text = "VeriPago: recibiste ${numberFormat.format(announcement.amount)} pesos, pedido de $recipient"
         engine.speak(text, TextToSpeech.QUEUE_ADD, null, "payment-${System.nanoTime()}")
     }
 
@@ -51,7 +57,7 @@ class VoiceConfirmationEngine(context: Context) : TextToSpeech.OnInitListener {
     private fun speakTestAnnouncement() {
         if (!ready) return
         val text = "VeriPago. Esta es una prueba de voz. El pago de cincuenta mil pesos fue verificado. Esta simulación no corresponde a un pago real."
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "voice-test-${System.nanoTime()}")
+        engine.speak(text, TextToSpeech.QUEUE_ADD, null, "voice-test-${System.nanoTime()}")
     }
 
     fun release() {
@@ -59,6 +65,7 @@ class VoiceConfirmationEngine(context: Context) : TextToSpeech.OnInitListener {
             ready = false
             testPending = false
         }
+        announcementGate.reset()
         engine.stop()
         engine.shutdown()
     }
