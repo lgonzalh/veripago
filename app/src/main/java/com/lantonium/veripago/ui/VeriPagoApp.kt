@@ -171,6 +171,7 @@ import com.lantonium.veripago.data.BankNotificationParser
 import com.lantonium.veripago.data.BankParserRuleConfig
 import com.lantonium.veripago.data.BankRuleEntity
 import com.lantonium.veripago.util.VersionHelper
+import com.lantonium.veripago.util.buildPaymentWhatsAppMessage
 import com.lantonium.veripago.service.PaymentMonitorService
 import com.lantonium.veripago.service.VoiceConfirmationEngine
 import kotlinx.coroutines.Dispatchers
@@ -1317,9 +1318,13 @@ private fun MerchantScreen(
                                         } else {
                                             val customerPhone = normalizeWhatsappNumber(customerWhatsapp)
                                                 ?: error("Ingresa un WhatsApp de cliente válido, por ejemplo +57 300 000 0000.")
-                                            if (normalizeWhatsappNumber(merchantWhatsapp) == null) error("Guarda primero el WhatsApp del comercio en Perfil.")
+                                            val merchantPhone = normalizeWhatsappNumber(merchantWhatsapp)
+                                                ?: error("Guarda primero el WhatsApp del comercio en Perfil.")
                                             val url = createShareLink(chargeLines, configuredPaymentMethods, defaultQrProvider)
-                                            openWhatsAppShare(context, customerPhone, "Hola, completa tu pedido. Total: ${formatCop(amount)}. $url")
+                                            val title = if (chargeLines.size == 1) chargeLines.first().name
+                                                else "${chargeLines.first().name} + ${chargeLines.size - 1} productos"
+                                            val message = buildPaymentWhatsAppMessage(title, formatCop(amount), url, merchantPhone)
+                                            openWhatsAppShare(context, customerPhone, message)
                                         }
                                     } catch (exception: Exception) { onError(exception.localizedMessage ?: "No se pudo crear el enlace.") }
                                     finally { busy = false }

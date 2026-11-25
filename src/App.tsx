@@ -35,6 +35,7 @@ import { getDeliveredItemProgress } from './lib/delivery'
 import { parseNotification } from './lib/bankParser'
 import { parserWalletChoices, validateParserRulePatterns } from './lib/bankParserRuleConfig'
 import type { ParserWalletChoice } from './lib/bankParserRuleConfig'
+import { buildCustomerWhatsAppUrl, buildPaymentWhatsAppMessage } from './lib/whatsappShare'
 import type { MerchantAdjustments, MerchantProduct, OrderRecord, PaymentLink, PaymentMethod, PaymentProvider, PriceAdjustment, Product, Role, UserProfile } from './lib/types'
 
 const roleNames: Record<Role, string> = {
@@ -398,17 +399,21 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
     if (!checkoutItems.length) { setError('Agrega al menos un producto del catálogo y deja una cantidad mayor que cero antes de compartir.'); return }
     const customerNumber = normalizeMerchantWhatsapp(customerWhatsapp)
     if (!customerNumber) { setError('Ingresa un WhatsApp colombiano de 10 dígitos para el cliente.'); return }
-    if (!normalizeMerchantWhatsapp(merchantSettings.whatsappNumber)) { setError('Guarda primero el WhatsApp del comercio en Perfil.'); return }
+    const merchantNumber = normalizeMerchantWhatsapp(merchantSettings.whatsappNumber)
+    if (!merchantNumber) { setError('Guarda primero el WhatsApp del comercio en Perfil.'); return }
+    const shareWindow = window.open('about:blank', '_blank')
+    if (!shareWindow) { setError('Permite ventanas emergentes para abrir WhatsApp.'); return }
     setWorking(true); setError('')
     try {
       const methods = await saveWalletMethods()
       const primary = methods.find((item) => item.provider === selectedProvider) ?? methods[0]
       const created = await createPaymentLink({ slug: `${slugify(title) || 'pedido'}-${Math.random().toString(36).slice(2, 6)}`, title, defaultMode: 'WHATSAPP_LINK', schemaJson: { products: checkoutProducts, captureCustomerInfo: true }, qrImageUrl: primary.qrImageUrl, paymentKeyLabel: primary.paymentKeyLabel, beneficiaryName: primary.beneficiaryName, paymentProvider: primary.provider, paymentMethods: methods })
       const url = `${window.location.origin}/VeriPago/${created.slug}`
-      window.open(`https://wa.me/${customerNumber.replace('+', '')}?text=${encodeURIComponent(`Hola, completa tu pedido de ${title}: ${url}`)}`, '_blank', 'noopener,noreferrer')
+      const message = buildPaymentWhatsAppMessage(title, formatCOP(total), url, merchantNumber)
+      shareWindow.location.replace(buildCustomerWhatsAppUrl(customerNumber, message))
       await refresh()
       setTab('links')
-    } catch (e) { setError(errorText(e)) }
+    } catch (e) { shareWindow.close(); setError(errorText(e)) }
     finally { setWorking(false) }
   }
 
