@@ -24,8 +24,8 @@ android {
         applicationId = "com.lantonium.veripago"
         minSdk = 26
         targetSdk = 35
-        versionCode = 58
-        versionName = "1.0.0-alpha.58"
+        versionCode = 59
+        versionName = "1.0.0-alpha.59"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "FIREBASE_API_KEY", "\"${configuredValue("firebaseApiKey", "VERIPAGO_FIREBASE_API_KEY")}\"")
         buildConfigField("String", "FIREBASE_APP_ID", "\"${configuredValue("firebaseAppId", "VERIPAGO_FIREBASE_APP_ID")}\"")

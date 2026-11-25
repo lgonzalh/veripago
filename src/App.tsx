@@ -33,6 +33,8 @@ import type { MerchantProfileSettings } from './lib/merchantProfile'
 import { calculateMerchantTotal, calculateOrderTotal, formatCOP, slugify } from './lib/money'
 import { getDeliveredItemProgress } from './lib/delivery'
 import { parseNotification } from './lib/bankParser'
+import { parserWalletChoices, validateParserRulePatterns } from './lib/bankParserRuleConfig'
+import type { ParserWalletChoice } from './lib/bankParserRuleConfig'
 import type { MerchantAdjustments, MerchantProduct, OrderRecord, PaymentLink, PaymentMethod, PaymentProvider, PriceAdjustment, Product, Role, UserProfile } from './lib/types'
 
 const roleNames: Record<Role, string> = {
@@ -511,6 +513,12 @@ function AdminDashboard({ user }: { user: UserProfile }) {
   const [regexText, setRegexText] = useState('Te llegaron $15.000 de Maria Perez')
   const [amountRegex, setAmountRegex] = useState('(?i)(?:lleg(?:ó|o|aron)|recibiste)\\s*\\$?\\s*([0-9][0-9.,]*)')
   const [senderRegex, setSenderRegex] = useState('(?i)(?:de|remitente)\\s*[:\\-]?\\s*([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑa-záéíóúñ ]{2,60})')
+  const [editingRuleId, setEditingRuleId] = useState('')
+  const [ruleWallet, setRuleWallet] = useState<ParserWalletChoice>('NEQUI')
+  const [customWalletName, setCustomWalletName] = useState('Personalizada')
+  const [customAndroidPackage, setCustomAndroidPackage] = useState('')
+  const [ruleEnabled, setRuleEnabled] = useState(false)
+  const [ruleSavedMessage, setRuleSavedMessage] = useState('')
   const [apkFile, setApkFile] = useState<File | null>(null)
   const [apkVersion, setApkVersion] = useState('1.0.0-alpha.1')
   const [saving, setSaving] = useState(false)
@@ -535,15 +543,84 @@ function AdminDashboard({ user }: { user: UserProfile }) {
       setParsed({ amount: result ? formatCOP(result.amount) : 'Sin coincidencia', sender: result?.sender || 'Sin coincidencia' })
     } catch { setParsed({ amount: 'Regex inválida', sender: 'Regex inválida' }) }
   }
+  const resetRuleForm = () => {
+    setEditingRuleId('')
+    setRuleWallet('NEQUI')
+    setCustomWalletName('Personalizada')
+    setCustomAndroidPackage('')
+    setAmountRegex('(?i)(?:lleg(?:ó|o|aron)|recibiste)\\s*\\$?\\s*([0-9][0-9.,]*)')
+    setSenderRegex('(?i)(?:de|remitente)\\s*[:\\-]?\\s*([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑa-záéíóúñ ]{2,60})')
+    setRuleEnabled(false)
+    setParsed(null)
+  }
+  const editRule = (rule: Record<string, unknown>) => {
+    const id = String(rule.id ?? '')
+    const androidPackage = String(rule.androidPackage ?? '')
+    const knownWallet = (Object.keys(parserWalletChoices) as Array<keyof typeof parserWalletChoices>)
+      .find((wallet) => parserWalletChoices[wallet].androidPackage === androidPackage)
+    setEditingRuleId(id)
+    setRuleWallet(knownWallet ?? 'CUSTOM')
+    setCustomWalletName(String(rule.walletName ?? 'Personalizada'))
+    setCustomAndroidPackage(androidPackage)
+    setAmountRegex(String(rule.amountRegex ?? ''))
+    setSenderRegex(String(rule.senderRegex ?? ''))
+    setRuleEnabled(rule.isActive === true)
+    setParsed(null)
+    setRuleSavedMessage('')
+    setError('')
+  }
   const saveRule = async () => {
     if (!db) return
-    setSaving(true); setError('')
+    const updating = Boolean(editingRuleId)
+    setSaving(true); setError(''); setRuleSavedMessage('')
     try {
-      const id = `rule-${crypto.randomUUID()}`
-      await setDoc(doc(db, 'bank_parser_rules', id), { walletName: 'Personalizada', androidPackage: '', amountRegex, senderRegex, isActive: false, updatedAt: serverTimestamp() })
+      validateParserRulePatterns(amountRegex, senderRegex)
+      parseNotification(amountRegex, senderRegex, regexText)
+      const wallet = ruleWallet === 'CUSTOM'
+        ? { walletName: customWalletName.trim(), androidPackage: customAndroidPackage.trim() }
+        : parserWalletChoices[ruleWallet]
+      if (!wallet.walletName || (ruleEnabled && !wallet.androidPackage)) {
+        throw new Error('Completa la billetera y el paquete Android antes de activar esta regla.')
+      }
+      const payload = {
+        walletName: wallet.walletName,
+        androidPackage: wallet.androidPackage,
+        amountRegex,
+        senderRegex,
+        isActive: updating ? ruleEnabled : false,
+        updatedAt: serverTimestamp(),
+      }
+      if (updating) {
+        await updateDoc(doc(db, 'bank_parser_rules', editingRuleId), payload)
+      } else {
+        const id = `rule-${crypto.randomUUID()}`
+        await setDoc(doc(db, 'bank_parser_rules', id), payload)
+      }
       await refresh()
+      resetRuleForm()
+      setRuleSavedMessage(updating ? 'Regla actualizada.' : 'Regla guardada desactivada.')
     } catch (e) { setError(errorText(e)) }
     finally { setSaving(false) }
+  }
+  const changeRuleStatus = async (rule: Record<string, unknown>, isActive: boolean) => {
+    if (!db) return
+    const id = String(rule.id ?? '')
+    if (!id) return
+    const androidPackage = String(rule.androidPackage ?? '').trim()
+    if (isActive && !androidPackage) {
+      setError('Agrega el paquete Android antes de activar esta regla.')
+      return
+    }
+    try {
+      if (isActive) {
+        validateParserRulePatterns(String(rule.amountRegex ?? ''), String(rule.senderRegex ?? ''))
+        parseNotification(String(rule.amountRegex ?? ''), String(rule.senderRegex ?? ''), regexText)
+      }
+      setError(''); setRuleSavedMessage('')
+      await updateDoc(doc(db, 'bank_parser_rules', id), { isActive, updatedAt: serverTimestamp() })
+      await refresh()
+      setRuleSavedMessage(isActive ? 'Regla activada.' : 'Regla desactivada.')
+    } catch (e) { setError(errorText(e)) }
   }
   const changeRole = async (uid: string, role: Role) => {
     try { await updateDoc(doc(db!, 'users', uid), { role }); await refresh() } catch (e) { setError(errorText(e)) }
@@ -566,7 +643,56 @@ function AdminDashboard({ user }: { user: UserProfile }) {
   return <DashboardShell user={user} eyebrow="CONSOLA DE PLATAFORMA" title="Todo conectado." subtitle="Monitorea la operación y administra la configuración de VeriPago.">
     {error && <div className="inline-error">{error}</div>}<div className="dashboard-tabs"><button className={tab === 'overview' ? 'active' : ''} onClick={() => setTab('overview')}><Wallet size={16} /> Resumen</button><button className={tab === 'rules' ? 'active' : ''} onClick={() => setTab('rules')}><ShieldCheck size={16} /> Reglas Regex</button><button className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}><Store size={16} /> Usuarios</button><button className={tab === 'platform' ? 'active' : ''} onClick={() => setTab('platform')}><Smartphone size={16} /> Plataforma</button><button className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}><UserRound size={16} /> Perfil</button><button className={tab === 'about' ? 'active' : ''} onClick={() => setTab('about')}><Info size={16} /> Acerca de</button></div>
     {tab === 'overview' && <><div className="dashboard-stats"><Stat icon={<Wallet />} label="Volumen verificado" value={formatCOP(volume)} tone="green" /><Stat icon={<BadgeCheck />} label="Pagos conciliados" value={`${matched.length}`} tone="blue" /><Stat icon={<Store />} label="Comercios registrados" value={`${users.filter((u) => u.role === 'COMERCIANTE').length}`} tone="purple" /></div><section className="panel"><div className="panel-heading"><span className="panel-heading-icon"><PackageCheck size={20} /></span><div><h2>Actividad reciente</h2><p>Operación global de VeriPago.</p></div></div><OrderTable orders={orders.slice(0, 20)} filter="" setFilter={() => undefined} /></section></>}
-    {tab === 'rules' && <section className="panel admin-rules"><div className="panel-heading"><span className="panel-heading-icon violet"><ShieldCheck size={20} /></span><div><h2>Reglas bancarias</h2><p>Prueba las expresiones antes de sincronizarlas.</p></div></div><label className="field-label">Texto de notificación<textarea value={regexText} onChange={(e) => setRegexText(e.target.value)} rows={2} /></label><label className="field-label">Expresión para monto<input value={amountRegex} onChange={(e) => setAmountRegex(e.target.value)} /></label><label className="field-label">Expresión para remitente<input value={senderRegex} onChange={(e) => setSenderRegex(e.target.value)} /></label><div className="form-actions"><button className="button button-outline" onClick={matchRegex}>Probar reglas</button><button className="button button-primary" onClick={saveRule} disabled={saving}><Plus size={15} /> Guardar desactivada</button></div>{parsed && <div className="regex-result"><b>Resultado de prueba</b><span>Monto: {parsed.amount}</span><span>Remitente: {parsed.sender}</span></div>}<div className="rule-list">{rules.map((rule) => <div className="rule-row" key={String(rule.id)}><span className="rule-dot" /><div><b>{String(rule.walletName)}</b><small>{String(rule.androidPackage || 'Paquete por configurar')}</small></div><span className="status-chip status-pending">{rule.isActive ? 'Activa' : 'Desactivada'}</span></div>)}</div></section>}
+    {tab === 'rules' && <section className="panel admin-rules">
+      <div className="panel-heading"><span className="panel-heading-icon violet"><ShieldCheck size={20} /></span><div><h2>Reglas de notificación</h2><p>Configura qué avisos de Nequi o DaviPlata reconoce VeriPago.</p></div></div>
+      <div className="form-row">
+        <label className="field-label">Billetera
+          <select value={ruleWallet} onChange={(event) => setRuleWallet(event.target.value as ParserWalletChoice)}>
+            <option value="NEQUI">Nequi</option>
+            <option value="DAVIPLATA">DaviPlata</option>
+            {editingRuleId && <option value="CUSTOM">Personalizada / existente</option>}
+          </select>
+        </label>
+        <label className="field-label">Nombre de la regla
+          <input value={ruleWallet === 'CUSTOM' ? customWalletName : parserWalletChoices[ruleWallet].walletName} onChange={(event) => { if (ruleWallet === 'CUSTOM') setCustomWalletName(event.target.value) }} readOnly={ruleWallet !== 'CUSTOM'} />
+        </label>
+      </div>
+      <label className="field-label">Paquete Android asociado
+        <input value={ruleWallet === 'CUSTOM' ? customAndroidPackage : parserWalletChoices[ruleWallet].androidPackage} onChange={(event) => { if (ruleWallet === 'CUSTOM') setCustomAndroidPackage(event.target.value.trim()) }} readOnly={ruleWallet !== 'CUSTOM'} />
+      </label>
+      <label className="field-label">Texto de ejemplo para probar la expresión
+        <textarea value={regexText} onChange={(event) => setRegexText(event.target.value)} rows={2} />
+      </label>
+      <label className="field-label">Expresión para monto<input value={amountRegex} onChange={(event) => setAmountRegex(event.target.value)} /></label>
+      <label className="field-label">Expresión para remitente<input value={senderRegex} onChange={(event) => setSenderRegex(event.target.value)} /></label>
+      <label className="field-label rule-active-control">Estado de la regla
+        <select value={ruleEnabled ? 'active' : 'inactive'} disabled={!editingRuleId} onChange={(event) => setRuleEnabled(event.target.value === 'active')}>
+          <option value="inactive">Inactiva</option>
+          <option value="active">Activa</option>
+        </select>
+      </label>
+      {!editingRuleId && <p className="helper-line">Las reglas nuevas se guardan inactivas. Actívalas después de confirmar una notificación real de esa billetera.</p>}
+      <div className="form-actions">
+        <button className="button button-outline" onClick={matchRegex}>Probar expresión</button>
+        <button className="button button-primary" onClick={saveRule} disabled={saving}>{editingRuleId ? 'Guardar cambios' : 'Guardar regla inactiva'}</button>
+        {editingRuleId && <button className="button button-light" onClick={resetRuleForm} disabled={saving}>Cancelar</button>}
+      </div>
+      {ruleSavedMessage && <div className="regex-result" role="status">{ruleSavedMessage}</div>}
+      {parsed && <div className="regex-result"><b>Resultado de prueba local</b><span>Monto: {parsed.amount || '—'}</span><span>Remitente: {parsed.sender || 'Sin coincidencia'}</span></div>}
+      <div className="rule-list">
+        <div className="panel-heading"><h3>Reglas guardadas</h3><button className="text-action" onClick={() => void refresh()}>Actualizar</button></div>
+        {rules.map((rule) => {
+          const active = rule.isActive === true
+          return <div className="rule-row" key={String(rule.id)}>
+            <span className={`rule-dot${active ? ' active' : ''}`} />
+            <div className="rule-info"><b>{String(rule.walletName || 'Personalizada')}</b><small>{String(rule.androidPackage || 'Paquete Android por configurar')}</small></div>
+            <button className="button button-small button-outline" onClick={() => editRule(rule)}>Editar</button>
+            <label className="rule-toggle"><input type="checkbox" checked={active} onChange={(event) => void changeRuleStatus(rule, event.target.checked)} />{active ? 'Activa' : 'Inactiva'}</label>
+          </div>
+        })}
+      </div>
+      <p className="helper-line">La prueba local no valida una notificación real ni confirma pagos.</p>
+    </section>}
     {tab === 'users' && <section className="panel"><div className="panel-heading"><span className="panel-heading-icon"><Store size={20} /></span><div><h2>Perfiles registrados</h2><p>Asigna el rol correcto para cada cuenta.</p></div></div><div className="user-list">{users.map((profile) => <div className="admin-user-row" key={profile.uid}><img src={profile.photoUrl || brand} alt="" /><span><b>{profile.displayName}</b><small>{profile.email}</small></span><select value={profile.role} onChange={(e) => changeRole(profile.uid, e.target.value as Role)} disabled={profile.uid === user.uid}><option value="COMERCIANTE">Comerciante</option><option value="ADMINISTRADOR">Administrador</option></select></div>)}</div></section>}
     {tab === 'platform' && <section className="panel platform-panel"><div className="panel-heading"><span className="panel-heading-icon"><Smartphone size={20} /></span><div><h2>Publicar app Android</h2><p>Actualiza el APK que se ofrece para descarga.</p></div></div><div className="form-row"><label className="field-label">Versión<input value={apkVersion} onChange={(e) => setApkVersion(e.target.value)} /></label><label className="field-label">Archivo APK<input type="file" accept=".apk,application/vnd.android.package-archive" onChange={(e) => setApkFile(e.target.files?.[0] ?? null)} /></label></div><button className="button button-primary" onClick={publishApk} disabled={saving || !apkFile}><ArrowDownToLine size={16} /> {saving ? 'Publicando…' : 'Publicar versión'}</button><p className="helper-line"><ShieldCheck size={14} /> El APK estará disponible públicamente desde Storage.</p></section>}
     {tab === 'profile' && <AdminProfilePanel user={user} />}

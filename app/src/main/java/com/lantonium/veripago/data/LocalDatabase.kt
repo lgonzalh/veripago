@@ -157,6 +157,9 @@ interface BankRuleDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(rules: List<BankRuleEntity>)
+
+    @Query("DELETE FROM bank_parser_rules")
+    suspend fun clearAll()
 }
 
 @Dao

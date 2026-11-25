@@ -168,6 +168,7 @@ import com.lantonium.veripago.data.MerchantQrEntity
 import com.lantonium.veripago.data.PendingSyncScheduler
 import com.lantonium.veripago.data.UserProfile
 import com.lantonium.veripago.data.BankNotificationParser
+import com.lantonium.veripago.data.BankParserRuleConfig
 import com.lantonium.veripago.data.BankRuleEntity
 import com.lantonium.veripago.util.VersionHelper
 import com.lantonium.veripago.service.PaymentMonitorService
@@ -2044,6 +2045,10 @@ private fun AdminRulesScreen() {
     var sampleText by rememberSaveable { mutableStateOf("Te llegaron $15.000 de Maria Perez") }
     var amountRegex by rememberSaveable { mutableStateOf("(?i)(?:lleg(?:ó|o|aron)|recibiste)\\s*\\$?\\s*([0-9][0-9.,]*)") }
     var senderRegex by rememberSaveable { mutableStateOf("(?i)(?:de|remitente)\\s*[:\\-]?\\s*([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑa-záéíóúñ ]{2,60})") }
+    var walletName by rememberSaveable { mutableStateOf("") }
+    var editingRuleId by rememberSaveable { mutableStateOf("") }
+    var isActive by rememberSaveable { mutableStateOf(false) }
+    var walletMenuOpen by remember { mutableStateOf(false) }
     var parsedText by remember { mutableStateOf<String?>(null) }
     var rules by remember { mutableStateOf<List<AdminRule>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -2059,6 +2064,9 @@ private fun AdminRulesScreen() {
         }
     }
     LaunchedEffect(Unit) { refresh() }
+    val selectedPackage = walletName.takeIf { it.isNotBlank() }
+        ?.let { runCatching { BankParserRuleConfig.packageFor(it) }.getOrNull() }.orEmpty()
+    val newRule = editingRuleId.isBlank()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(Color(0xFFF5F7FA)).padding(horizontal = 18.dp),
@@ -2075,29 +2083,91 @@ private fun AdminRulesScreen() {
         item {
             AppCard {
                 Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Box {
+                        OutlinedButton(onClick = { walletMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(walletName.ifBlank { "Seleccionar billetera" }, fontSize = DesignTokens.bodyText)
+                        }
+                        DropdownMenu(expanded = walletMenuOpen, onDismissRequest = { walletMenuOpen = false }) {
+                            BankParserRuleConfig.walletNames.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(option) },
+                                    onClick = { walletName = option; walletMenuOpen = false },
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = if (selectedPackage.isBlank()) "Paquete Android: se asigna al elegir la billetera."
+                        else "Paquete Android: $selectedPackage",
+                        color = Muted,
+                        fontSize = DesignTokens.bodyText,
+                    )
                     VeriFixedTextField(sampleText, { sampleText = it }, label = "Texto de notificación", modifier = Modifier.fillMaxWidth())
                     VeriFixedTextField(amountRegex, { amountRegex = it }, label = "Expresión para monto", modifier = Modifier.fillMaxWidth())
                     VeriFixedTextField(senderRegex, { senderRegex = it }, label = "Expresión para remitente", modifier = Modifier.fillMaxWidth())
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = isActive,
+                            onCheckedChange = { isActive = it },
+                            enabled = !newRule,
+                        )
+                        Column {
+                            Text("Regla activa", color = Navy, fontSize = DesignTokens.bodyText)
+                            Text(
+                                if (newRule) "Las reglas nuevas se guardan desactivadas."
+                                else "Actívala solo después de revisar una notificación real.",
+                                color = Muted,
+                                fontSize = DesignTokens.bodyText,
+                            )
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
                             parsedText = try {
-                                Regex(amountRegex); Regex(senderRegex)
-                                val rule = BankRuleEntity("preview", "Personalizada", "", amountRegex, senderRegex, true, 0L)
+                                BankParserRuleConfig.requireValid(walletName, amountRegex, senderRegex)
+                                val rule = BankRuleEntity("preview", walletName, selectedPackage, amountRegex, senderRegex, false, 0L)
                                 val parsed = BankNotificationParser.parse(sampleText, rule)
                                 if (parsed == null) "Sin coincidencia" else "Monto: ${formatCop(parsed.amount)} · Remitente: ${parsed.sender.ifBlank { "Sin coincidencia" }}"
-                            } catch (_: IllegalArgumentException) { "Regex inválida" }
+                            } catch (failure: IllegalArgumentException) { failure.message ?: "Revisa la regla." }
                         }, modifier = Modifier.weight(1f)) { Text("Probar reglas", fontSize = DesignTokens.bodyText) }
-                        Button(enabled = !saving, onClick = {
+                        Button(enabled = !saving && walletName.isNotBlank(), onClick = {
                             scope.launch {
                                 saving = true; error = ""
-                                runCatching { repository.saveDisabledRule(amountRegex, senderRegex) }
-                                    .onSuccess { parsedText = "Regla guardada desactivada."; refresh() }
+                                runCatching {
+                                    repository.saveRule(
+                                        AdminRule(
+                                            id = editingRuleId,
+                                            walletName = walletName,
+                                            androidPackage = selectedPackage,
+                                            amountRegex = amountRegex.trim(),
+                                            senderRegex = senderRegex.trim(),
+                                            isActive = isActive,
+                                        ),
+                                    )
+                                }
+                                    .onSuccess {
+                                        parsedText = if (newRule) "Regla guardada desactivada. Revísala con una notificación real antes de activarla."
+                                        else "Cambios guardados."
+                                        editingRuleId = ""
+                                        isActive = false
+                                        refresh()
+                                    }
                                     .onFailure { error = it.localizedMessage ?: "No se pudo guardar la regla." }
                                 saving = false
                             }
-                        }, modifier = Modifier.weight(1f)) { Text(if (saving) "Guardando…" else "Guardar desactivada", fontSize = DesignTokens.bodyText) }
+                        }, modifier = Modifier.weight(1f)) { Text(if (saving) "Guardando…" else if (newRule) "Guardar inactiva" else "Guardar cambios", fontSize = DesignTokens.bodyText) }
                     }
-                    parsedText?.let { Text(it, color = if (it == "Regex inválida") Color(0xFFB54747) else Navy, fontSize = DesignTokens.bodyText) }
+                    if (!newRule) {
+                        TextButton(onClick = {
+                            editingRuleId = ""
+                            walletName = ""
+                            amountRegex = "(?i)(?:lleg(?:ó|o|aron)|recibiste)\\s*\\$?\\s*([0-9][0-9.,]*)"
+                            senderRegex = "(?i)(?:de|remitente)\\s*[:\\-]?\\s*([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑa-záéíóúñ ]{2,60})"
+                            isActive = false
+                            parsedText = null
+                        }) { Text("Nueva regla", fontSize = DesignTokens.bodyText) }
+                    }
+                    parsedText?.let { Text(it, color = if (it.startsWith("Regex") || it.startsWith("La expresión") || it.startsWith("Selecciona")) Color(0xFFB54747) else Navy, fontSize = DesignTokens.bodyText) }
                 }
             }
         }
@@ -2115,10 +2185,22 @@ private fun AdminRulesScreen() {
                     Box(Modifier.size(10.dp).clip(CircleShape).background(if (rule.isActive) Green else Muted))
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(rule.walletName.ifBlank { "Personalizada" }, color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.SemiBold)
+                        Text(rule.walletName.ifBlank { "Billetera sin configurar" }, color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.SemiBold)
                         Text(rule.androidPackage.ifBlank { "Paquete por configurar" }, color = Muted, fontSize = DesignTokens.bodyText)
+                        Text("Monto: ${rule.amountRegex}", color = Muted, fontSize = DesignTokens.bodyText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Remitente: ${rule.senderRegex.ifBlank { "No configurado" }}", color = Muted, fontSize = DesignTokens.bodyText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(if (rule.isActive) "Activa" else "Desactivada", color = if (rule.isActive) Green else Muted, fontSize = DesignTokens.bodyText)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(if (rule.isActive) "Activa" else "Desactivada", color = if (rule.isActive) Green else Muted, fontSize = DesignTokens.bodyText)
+                        TextButton(onClick = {
+                            editingRuleId = rule.id
+                            walletName = BankParserRuleConfig.walletFor(rule.walletName, rule.androidPackage).orEmpty()
+                            amountRegex = rule.amountRegex
+                            senderRegex = rule.senderRegex
+                            isActive = rule.isActive
+                            parsedText = null
+                        }) { Text("Editar", fontSize = DesignTokens.bodyText) }
+                    }
                 }
             }
         }

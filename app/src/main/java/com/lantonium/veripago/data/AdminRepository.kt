@@ -85,18 +85,26 @@ class AdminRepository {
         )
     }
 
-    suspend fun saveDisabledRule(amountRegex: String, senderRegex: String) {
-        val id = "rule-${UUID.randomUUID()}"
+    suspend fun saveRule(rule: AdminRule): String {
+        BankParserRuleConfig.requireValid(rule.walletName, rule.amountRegex, rule.senderRegex)
+        val androidPackage = BankParserRuleConfig.packageFor(rule.walletName)
+        require(rule.androidPackage.isBlank() || rule.androidPackage == androidPackage) {
+            "El paquete de la aplicación no coincide con la billetera seleccionada."
+        }
+        val id = rule.id.ifBlank { "rule-${UUID.randomUUID()}" }
         firestore.collection("bank_parser_rules").document(id).set(
             mapOf(
-                "walletName" to "Personalizada",
-                "androidPackage" to "",
-                "amountRegex" to amountRegex,
-                "senderRegex" to senderRegex,
-                "isActive" to false,
+                "walletName" to rule.walletName,
+                "androidPackage" to androidPackage,
+                "amountRegex" to rule.amountRegex,
+                "senderRegex" to rule.senderRegex,
+                // A new pattern is never enabled until a real notification format has been checked.
+                "isActive" to if (rule.id.isBlank()) false else rule.isActive,
                 "updatedAt" to FieldValue.serverTimestamp(),
             ),
+            SetOptions.merge(),
         ).await()
+        return id
     }
 
     suspend fun loadUsers(): List<UserProfile> = firestore.collection("users").get().await().documents.mapNotNull { document ->

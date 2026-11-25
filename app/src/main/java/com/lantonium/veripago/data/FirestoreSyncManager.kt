@@ -1,5 +1,6 @@
 package com.lantonium.veripago.data
 
+import androidx.room.withTransaction
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.FieldValue
@@ -38,7 +39,6 @@ class FirestoreSyncManager(private val database: VeriPagoDatabase) {
                 }
             }
         val ruleListener = firestore.collection("bank_parser_rules")
-            .whereEqualTo("isActive", true)
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) return@addSnapshotListener
                 scope.launch {
@@ -54,7 +54,10 @@ class FirestoreSyncManager(private val database: VeriPagoDatabase) {
                             updatedAt = doc.getTimestamp("updatedAt")?.toDate()?.time ?: 0L,
                         )
                     }
-                    database.bankRuleDao().upsertAll(rules)
+                    database.withTransaction {
+                        database.bankRuleDao().clearAll()
+                        if (rules.isNotEmpty()) database.bankRuleDao().upsertAll(rules)
+                    }
                 }
             }
         listeners += orderListener
