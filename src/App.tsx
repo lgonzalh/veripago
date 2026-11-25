@@ -25,7 +25,7 @@ import {
 } from './lib/data'
 import { getMerchantProducts } from './lib/merchantCatalog'
 import { defaultMerchantAdjustments, getMerchantAdjustments } from './lib/merchantAdjustments'
-import { calculateOrderTotal, formatCOP, slugify } from './lib/money'
+import { calculateMerchantTotal, calculateOrderTotal, formatCOP, slugify } from './lib/money'
 import { parseNotification } from './lib/bankParser'
 import type { MerchantAdjustments, MerchantProduct, OrderRecord, PaymentLink, PaymentMethod, PaymentProvider, PriceAdjustment, Product, Role, UserProfile } from './lib/types'
 
@@ -284,9 +284,8 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
   const [working, setWorking] = useState(false)
   const [qrModal, setQrModal] = useState<{ url: string; code: string; total: number; paymentProvider: PaymentProvider; paymentKeyLabel: string } | null>(null)
   const [title, setTitle] = useState('Pedido rápido')
-  const [productName, setProductName] = useState('')
-  const [price, setPrice] = useState('')
-  const [qty, setQty] = useState(1)
+  const [selectedProductId, setSelectedProductId] = useState('')
+  const [cart, setCart] = useState<Array<{ productId: string; qty: number }>>([])
   const [selectedProvider, setSelectedProvider] = useState<PaymentProvider>('NEQUI')
   const [walletDrafts, setWalletDrafts] = useState<Record<PaymentProvider, WalletDraft>>({ NEQUI: emptyWalletDraft(), DAVIPLATA: emptyWalletDraft(), BRE_B: emptyWalletDraft(), OTHER: emptyWalletDraft() })
   const [filter, setFilter] = useState('')
@@ -313,9 +312,26 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
     } catch (e) { setError(errorText(e)) }
   }
   useEffect(() => { if (db) void refresh() }, [user.uid])
-  const parsedPrice = Number(price)
-  const product: Product = { id: 'quick-product', name: productName || 'Pedido', unitPrice: Number.isSafeInteger(parsedPrice) && parsedPrice > 0 ? parsedPrice : 0 }
-  const total = calculateOrderTotal([{ unitPrice: product.unitPrice, qty }])
+  const cartLines = cart.flatMap((line) => {
+    const product = products.find((item) => item.id === line.productId)
+    return product && line.qty > 0 ? [{ product, qty: line.qty }] : []
+  })
+  const checkoutProducts: Product[] = cartLines.map(({ product, qty }) => ({ id: product.id, name: product.name, unitPrice: product.priceWithVat, defaultQty: qty }))
+  const checkoutItems = cartLines.map(({ product, qty }) => ({ productId: product.id, qty }))
+  const total = calculateMerchantTotal(cartLines.map(({ product, qty }) => ({ unitPrice: product.priceWithVat, qty })), adjustments)
+  const addProduct = () => {
+    if (!selectedProductId) return
+    setCart((current) => {
+      const existing = current.find((line) => line.productId === selectedProductId)
+      if (existing) return current.map((line) => line.productId === selectedProductId ? { ...line, qty: Math.min(100, line.qty + 1) } : line)
+      return [...current, { productId: selectedProductId, qty: 1 }]
+    })
+    setSelectedProductId('')
+  }
+  const updateProductQuantity = (productId: string, quantity: number) => setCart((current) => current.flatMap((line) => {
+    if (line.productId !== productId) return [line]
+    return quantity > 0 ? [{ ...line, qty: Math.min(100, quantity) }] : []
+  }))
 
   const saveWalletMethods = async () => {
     const methods: PaymentMethod[] = []
@@ -330,7 +346,7 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
 
   const createQrOrder = async () => {
     if (!db || !functions) { setError('Configura Firebase antes de crear pedidos.'); return }
-    if (!product.unitPrice) { setError('Ingresa un valor mayor a cero.'); return }
+    if (!checkoutItems.length) { setError('Agrega al menos un producto del catálogo y deja una cantidad mayor que cero.'); return }
     setWorking(true); setError('')
     try {
       const currentLink = links.find((item) => item.defaultMode === 'IN_SITU_QR')
@@ -340,30 +356,30 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
       let linkId = ''
       if (currentLink) {
         linkId = currentLink.id
-        await updatePaymentLink({ id: currentLink.id, schemaJson: { products: [product] }, qrImageUrl: method.qrImageUrl, paymentKeyLabel: method.paymentKeyLabel, beneficiaryName: method.beneficiaryName, paymentProvider: method.provider, paymentMethods: methods })
+        await updatePaymentLink({ id: currentLink.id, schemaJson: { products: checkoutProducts }, qrImageUrl: method.qrImageUrl, paymentKeyLabel: method.paymentKeyLabel, beneficiaryName: method.beneficiaryName, paymentProvider: method.provider, paymentMethods: methods })
       } else {
-        const created = await ensureQuickLink(methods, method)
+        const created = await ensureQuickLink(methods, method, checkoutProducts)
         linkId = created.id
       }
-      const result = await createCheckout({ linkId, items: [{ productId: product.id, qty }], customerName: 'Cliente en mostrador', customerPhone: '', checkoutChannel: 'WEB_IN_SITU_QR', paymentProvider: method.provider })
+      const result = await createCheckout({ linkId, items: checkoutItems, customerName: 'Cliente en mostrador', customerPhone: '', checkoutChannel: 'WEB_IN_SITU_QR', paymentProvider: method.provider })
       setQrModal({ url: method.qrImageUrl, code: result.orderCode, total: result.totalAmount, paymentProvider: method.provider, paymentKeyLabel: method.paymentKeyLabel })
       await refresh()
     } catch (e) { setError(errorText(e)) }
     finally { setWorking(false) }
   }
 
-  const ensureQuickLink = async (methods: PaymentMethod[], primary: PaymentMethod) => {
-    const created = await createPaymentLink({ slug: 'cobro-rapido', title: 'Cobro rápido', defaultMode: 'IN_SITU_QR', schemaJson: { products: [product] }, qrImageUrl: primary.qrImageUrl, paymentKeyLabel: primary.paymentKeyLabel, beneficiaryName: primary.beneficiaryName, paymentProvider: primary.provider, paymentMethods: methods })
+  const ensureQuickLink = async (methods: PaymentMethod[], primary: PaymentMethod, orderProducts: Product[]) => {
+    const created = await createPaymentLink({ slug: 'cobro-rapido', title: 'Cobro rápido', defaultMode: 'IN_SITU_QR', schemaJson: { products: orderProducts }, qrImageUrl: primary.qrImageUrl, paymentKeyLabel: primary.paymentKeyLabel, beneficiaryName: primary.beneficiaryName, paymentProvider: primary.provider, paymentMethods: methods })
     return { id: created.id }
   }
 
   const createShareLink = async () => {
-    if (!product.unitPrice) { setError('Agrega al menos un producto con precio antes de compartir.'); return }
+    if (!checkoutItems.length) { setError('Agrega al menos un producto del catálogo y deja una cantidad mayor que cero antes de compartir.'); return }
     setWorking(true); setError('')
     try {
       const methods = await saveWalletMethods()
       const primary = methods.find((item) => item.provider === selectedProvider) ?? methods[0]
-      const created = await createPaymentLink({ slug: `${slugify(title) || 'pedido'}-${Math.random().toString(36).slice(2, 6)}`, title, defaultMode: 'WHATSAPP_LINK', schemaJson: { products: [product], captureCustomerInfo: true }, qrImageUrl: primary.qrImageUrl, paymentKeyLabel: primary.paymentKeyLabel, beneficiaryName: primary.beneficiaryName, paymentProvider: primary.provider, paymentMethods: methods })
+      const created = await createPaymentLink({ slug: `${slugify(title) || 'pedido'}-${Math.random().toString(36).slice(2, 6)}`, title, defaultMode: 'WHATSAPP_LINK', schemaJson: { products: checkoutProducts, captureCustomerInfo: true }, qrImageUrl: primary.qrImageUrl, paymentKeyLabel: primary.paymentKeyLabel, beneficiaryName: primary.beneficiaryName, paymentProvider: primary.provider, paymentMethods: methods })
       const url = `${window.location.origin}/VeriPago/${created.slug}`
       window.open(`https://wa.me/?text=${encodeURIComponent(`Hola, completa tu pedido de ${title}: ${url}`)}`, '_blank', 'noopener,noreferrer')
       await refresh()
@@ -385,7 +401,9 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
     <div className="dashboard-tabs"><button className={tab === 'cobrar' ? 'active' : ''} onClick={() => setTab('cobrar')}><QrCode size={16} /> Cobrar</button><button className={tab === 'pedidos' ? 'active' : ''} onClick={() => setTab('pedidos')}><PackageCheck size={16} /> Pedidos <span className="tab-count">{orders.length}</span></button><button className={tab === 'productos' ? 'active' : ''} onClick={() => setTab('productos')}><Store size={16} /> Productos <span className="tab-count">{products.length}</span></button><button className={tab === 'links' ? 'active' : ''} onClick={() => setTab('links')}><Link2 size={16} /> Mis enlaces</button></div>
     {error && <div className="inline-error">{error}</div>}
     {tab === 'cobrar' && <div className="merchant-grid"><section className="panel composer-panel"><div className="panel-heading"><span className="panel-heading-icon"><QrCode size={20} /></span><div><h2>Arma un cobro</h2><p>Configura el valor y elige cómo cobrar.</p></div></div>
-      <label className="field-label">Nombre del pedido<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ej. Almuerzo ejecutivo" /></label><div className="form-row"><label className="field-label">Producto o concepto<input value={productName} onChange={(e) => setProductName(e.target.value)} placeholder="Ej. Menú del día" /></label><label className="field-label">Valor ($)<input type="number" min="0" step="100" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="25.000" /></label></div><label className="field-label qty-field">Cantidad<div className="qty-picker"><button onClick={() => setQty(Math.max(1, qty - 1))}>−</button><span>{qty}</span><button onClick={() => setQty(qty + 1)}>+</button></div></label>
+      <label className="field-label">Nombre del pedido<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ej. Almuerzo ejecutivo" /></label>
+      <div className="charge-product-picker"><select value={selectedProductId} onChange={(event) => setSelectedProductId(event.target.value)} aria-label="Producto del catálogo"><option value="">{products.length ? 'Selecciona un producto' : 'Primero agrega productos al catálogo'}</option>{products.map((item) => <option key={item.id} value={item.id}>{item.name} · {formatCOP(item.priceWithVat)}</option>)}</select><button className="button button-small button-outline" onClick={addProduct} disabled={!selectedProductId || cart.length >= 50}><Plus size={14} /> Agregar</button></div>
+      {cartLines.length ? <div className="charge-lines" aria-label="Productos del pedido">{cartLines.map(({ product: item, qty: quantity }) => <div className="charge-line" key={item.id}><div className="charge-line-product"><b>{item.name}</b><small>{formatCOP(item.priceWithVat)} por unidad</small></div><button className="charge-qty-button" aria-label={`Disminuir ${item.name}`} onClick={() => updateProductQuantity(item.id, quantity - 1)}>−</button><span className="charge-qty-value">{quantity}</span><button className="charge-qty-button" aria-label={`Aumentar ${item.name}`} disabled={quantity >= 100} onClick={() => updateProductQuantity(item.id, quantity + 1)}>+</button><button className="charge-remove-button" aria-label={`Quitar ${item.name}`} onClick={() => updateProductQuantity(item.id, 0)}>×</button><strong>{formatCOP(item.priceWithVat * quantity)}</strong></div>)}</div> : <p className="charge-empty">Agrega uno o varios productos desde tu catálogo. Puedes retirar todos antes de crear el cobro.</p>}
       <div className="composer-total"><span>Total del pedido</span><b>{formatCOP(total)}</b></div>
       <div className="wallet-editor-grid">{walletProviders.slice(0, 3).map((wallet) => { const draft = walletDrafts[wallet.id]; const inputId = `qr-upload-${wallet.id}`; return <div className={`wallet-config-card${selectedProvider === wallet.id ? ' selected' : ''}`} key={wallet.id}>
         <PaymentProviderChoice provider={wallet.id} selected={selectedProvider === wallet.id} onSelect={() => setSelectedProvider(wallet.id)} />
