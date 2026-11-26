@@ -123,6 +123,7 @@ import com.lantonium.veripago.ui.components.VeriFixedSelector
 import com.lantonium.veripago.ui.components.SegmentOption
 import com.lantonium.veripago.ui.components.VeriCompactAction
 import com.lantonium.veripago.ui.components.VeriSmartAccordion
+import com.lantonium.veripago.ui.components.RoleAvatar
 import com.lantonium.veripago.ui.components.cropToQrForDisplay
 import com.lantonium.veripago.ui.theme.DesignTokens
 import com.lantonium.veripago.ui.theme.VeriDimens
@@ -507,21 +508,13 @@ fun VeriPagoApp(activity: Activity) {
                     }
                     if (profile != null) {
                         val signedInProfile = profile!!
-                        if (signedInProfile.photoUrl.isNotBlank()) {
-                            AsyncImage(
-                                model = signedInProfile.photoUrl,
-                                contentDescription = "Cuenta de Google de ${signedInProfile.displayName} (${signedInProfile.email})",
-                                modifier = Modifier.size(36.dp).clip(CircleShape).clickable { nav.navigate("perfil") },
-                                contentScale = ContentScale.Crop,
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier.size(36.dp).clip(CircleShape).background(Navy).clickable { nav.navigate("perfil") },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(signedInProfile.displayName.firstOrNull()?.uppercase() ?: "G", color = Color.White, fontWeight = FontWeight.Bold)
-                            }
-                        }
+                        RoleAvatar(
+                            photoUrl = signedInProfile.photoUrl,
+                            displayName = signedInProfile.displayName,
+                            role = signedInProfile.role,
+                            size = 36.dp,
+                            onClick = { nav.navigate("perfil") },
+                        )
                         IconButton(onClick = {
                             scope.launch {
                                 if (!isDemoMerchant(signedInProfile)) {
@@ -847,13 +840,12 @@ private fun ProfileScreen(
             if (isDemo) DemoNotice()
             AppCard {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (profile.photoUrl.isNotBlank()) {
-                        AsyncImage(profile.photoUrl, contentDescription = "Foto de ${profile.displayName}", modifier = Modifier.size(46.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-                    } else {
-                        Box(Modifier.size(46.dp).clip(CircleShape).background(Navy), contentAlignment = Alignment.Center) {
-                            Text(profile.displayName.firstOrNull()?.uppercase() ?: "G", color = Color.White, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                    RoleAvatar(
+                        photoUrl = profile.photoUrl,
+                        displayName = profile.displayName,
+                        role = profile.role,
+                        size = 46.dp,
+                    )
                     Spacer(Modifier.width(10.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(profile.displayName.ifBlank { "Usuario de Google" }, color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -2312,13 +2304,12 @@ private fun AdminUserCard(user: UserProfile, currentUid: String, saving: Boolean
     var expanded by remember(user.uid) { mutableStateOf(false) }
     AppCard {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (user.photoUrl.isNotBlank()) {
-                AsyncImage(user.photoUrl, contentDescription = "Foto de ${user.displayName}", modifier = Modifier.size(42.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-            } else {
-                Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFFEAF2FF)), contentAlignment = Alignment.Center) {
-                    Text(user.displayName.firstOrNull()?.uppercase() ?: "G", color = Navy, fontWeight = FontWeight.Bold)
-                }
-            }
+            RoleAvatar(
+                photoUrl = user.photoUrl,
+                displayName = user.displayName,
+                role = user.role,
+                size = 42.dp,
+            )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(user.displayName.ifBlank { "Usuario VeriPago" }, color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.SemiBold, maxLines = 1)
