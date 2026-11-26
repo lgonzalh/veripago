@@ -103,14 +103,22 @@ class BankNotificationParserTest {
     }
 
     @Test
-    fun `reconciler prioritizes closest sender and falls back to oldest eligible order`() {
+    fun `reconciler requires a unique confident sender match`() {
         val older = order("older", "Carlos Gómez", 100)
         val matching = order("matching", "Ana Pérez", 200)
 
         assertSame(matching, OrderReconciler.bestMatch(listOf(older, matching), "Ana Perez"))
-        assertSame(older, OrderReconciler.bestMatch(listOf(matching, older), ""))
-        assertSame(older, OrderReconciler.bestMatch(listOf(matching, older), "Persona sin relación"))
+        assertNull(OrderReconciler.bestMatch(listOf(matching, older), ""))
+        assertNull(OrderReconciler.bestMatch(listOf(matching, older), "Persona sin relación"))
         assertNull(OrderReconciler.bestMatch(emptyList(), "Ana Perez"))
+    }
+
+    @Test
+    fun `reconciler leaves equally plausible orders unmatched`() {
+        val first = order("first", "Ana Pérez", 100)
+        val second = order("second", "Ana Perez", 200)
+
+        assertNull(OrderReconciler.bestMatch(listOf(first, second), "Ana Perez"))
     }
 
     private fun rule() = BankRuleEntity(

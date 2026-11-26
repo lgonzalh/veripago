@@ -66,12 +66,14 @@ object OrderReconciler {
     fun bestMatch(orders: List<OrderEntity>, sender: String): OrderEntity? {
         if (orders.isEmpty()) return null
         val normalized = BankNotificationParser.normalizeName(sender)
-        if (normalized.isBlank()) return orders.minByOrNull(OrderEntity::createdAt)
+        if (normalized.isBlank()) return null
         val ranked = orders.map { it to similarity(normalized, BankNotificationParser.normalizeName(it.customerName)) }
-        val plausible = ranked.filter { it.second >= 0.58 }
-        return if (plausible.isNotEmpty()) {
-            plausible.sortedWith(compareByDescending<Pair<OrderEntity, Double>> { it.second }.thenBy { it.first.createdAt }).first().first
-        } else orders.minByOrNull(OrderEntity::createdAt)
+            .sortedByDescending { it.second }
+        val best = ranked.first()
+        if (best.second < 0.8) return null
+        val runnerUp = ranked.getOrNull(1)
+        if (runnerUp != null && best.second - runnerUp.second < 0.15) return null
+        return best.first
     }
 
     private fun similarity(left: String, right: String): Double {
