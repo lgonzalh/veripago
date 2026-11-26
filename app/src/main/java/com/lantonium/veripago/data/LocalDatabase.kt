@@ -32,6 +32,7 @@ data class OrderEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val deliveredItemIndexesJson: String = "[]",
+    val isDeleted: Boolean = false,
 )
 
 @Entity(
@@ -107,13 +108,13 @@ data class MerchantQrEntity(
 
 @Dao
 interface OrderDao {
-    @Query("SELECT * FROM orders WHERE merchantId = :merchantId ORDER BY createdAt DESC")
+    @Query("SELECT * FROM orders WHERE merchantId = :merchantId AND isDeleted = 0 ORDER BY createdAt DESC")
     fun observeMerchantOrders(merchantId: String): Flow<List<OrderEntity>>
 
-    @Query("SELECT * FROM orders WHERE customerUid = :uid ORDER BY createdAt DESC")
+    @Query("SELECT * FROM orders WHERE customerUid = :uid AND isDeleted = 0 ORDER BY createdAt DESC")
     fun observeCustomerOrders(uid: String): Flow<List<OrderEntity>>
 
-    @Query("SELECT * FROM orders WHERE paymentStatus = 'PENDING' AND totalAmount = :amount AND createdAt >= :earliest ORDER BY createdAt ASC")
+    @Query("SELECT * FROM orders WHERE paymentStatus = 'PENDING' AND isDeleted = 0 AND totalAmount = :amount AND createdAt >= :earliest ORDER BY createdAt ASC")
     suspend fun pendingByAmount(amount: Long, earliest: Long): List<OrderEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -124,6 +125,9 @@ interface OrderDao {
 
     @Query("SELECT * FROM orders WHERE orderId = :orderId LIMIT 1")
     suspend fun getById(orderId: String): OrderEntity?
+
+    @Query("UPDATE orders SET isDeleted = 1, updatedAt = :updatedAt WHERE orderId = :orderId")
+    suspend fun markDeleted(orderId: String, updatedAt: Long)
 
     @Query("UPDATE orders SET paymentStatus = :status, matchedNotificationId = :notificationId, updatedAt = :updatedAt WHERE orderId = :orderId AND paymentStatus = 'PENDING'")
     suspend fun markPaid(orderId: String, status: String, notificationId: String, updatedAt: Long): Int
@@ -237,7 +241,7 @@ interface MerchantQrDao {
 @Database(
     entities = [OrderEntity::class, CapturedNotificationEntity::class, BankRuleEntity::class, PendingSyncEntity::class,
         MerchantProductEntity::class, MerchantSettingEntity::class, MerchantQrEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class VeriPagoDatabase : RoomDatabase() {
@@ -266,11 +270,16 @@ abstract class VeriPagoDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS merchant_qrs (merchantId TEXT NOT NULL, provider TEXT NOT NULL, contentType TEXT NOT NULL, imageBase64 TEXT NOT NULL, paymentKeyLabel TEXT NOT NULL, beneficiaryName TEXT NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(merchantId, provider))")
             }
         }
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE orders ADD COLUMN isDeleted INTEGER NOT NULL DEFAULT 0")
+            }
+        }
 
         @Volatile private var INSTANCE: VeriPagoDatabase? = null
         fun get(context: Context): VeriPagoDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, VeriPagoDatabase::class.java, "veripago.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build().also { INSTANCE = it }
         }
     }
