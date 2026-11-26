@@ -39,6 +39,7 @@ import { buildCustomerWhatsAppUrl, buildPaymentWhatsAppMessage } from './lib/wha
 import type { MerchantAdjustments, MerchantProduct, OrderRecord, PaymentLink, PaymentMethod, PaymentProvider, PriceAdjustment, Product, Role, UserProfile } from './lib/types'
 import { newlyVerifiedOrders } from './lib/paymentAnnouncements'
 import { webBuildLabel } from './lib/version'
+import { roleBadgeClass } from './lib/roleBadge'
 
 const roleNames: Record<Role, string> = {
   COMERCIANTE: 'Comerciante', ADMINISTRADOR: 'Administrador',
@@ -140,7 +141,7 @@ export default function App() {
       </nav>}
       <div className="top-actions">
         {user ? <div className="user-menu">
-          <Link className="avatar-link" to={homeForRole(user.role)}><img src={user.photoUrl || brand} alt="" /><span>{user.displayName.split(' ')[0]}</span><ChevronDown size={15} /></Link>
+          <Link className="avatar-link" to={homeForRole(user.role)}><span className={`avatar-picture ${roleBadgeClass(user.role)}`} aria-hidden="true"><img src={user.photoUrl || brand} alt="" /><span className="avatar-role-indicator" /></span><span>{user.displayName.split(' ')[0]}</span><ChevronDown size={15} /></Link>
           <button className="icon-button" title="Cerrar sesión" onClick={signOut}><LogOut size={17} /></button>
         </div> : <button className="button button-small button-light" onClick={startLogin} disabled={loginBusy || !isFirebaseConfigured}><GoogleMark /> {loginBusy ? 'Conectando con Google…' : 'Continuar con Google'} <ArrowRight size={15} /></button>}
         {!user && <button className="menu-toggle" onClick={() => setMenuOpen(!menuOpen)} aria-label="Abrir menú">{menuOpen ? <X /> : <Menu />}</button>}
