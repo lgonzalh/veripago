@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowDownToLine, ArrowRight, BadgeCheck, Bell, Check, ChevronDown,
@@ -24,7 +24,7 @@ import nequiLogo from '../assets/logo_nequi.png'
 import { auth, db, functions, isFirebaseConfigured, storage } from './lib/firebase'
 import {
   createCheckout, createPaymentLink, getApkRelease, getOrders, getPaymentLinkBySlug,
-  getProfile, getPublicMerchantQr, markOrderDelivered, markOrderItemDelivered, signInWithGoogle, updatePaymentLink, uploadQr, watchCheckoutSession,
+  getProfile, getPublicMerchantQr, markOrderDelivered, markOrderItemDelivered, signInWithGoogle, updatePaymentLink, uploadQr, watchAllOrders, watchCheckoutSession, watchOrders,
 } from './lib/data'
 import { getMerchantProducts } from './lib/merchantCatalog'
 import { defaultMerchantAdjustments, getMerchantAdjustments } from './lib/merchantAdjustments'
@@ -38,6 +38,8 @@ import type { ParserWalletChoice } from './lib/bankParserRuleConfig'
 import { buildCustomerWhatsAppUrl, buildPaymentWhatsAppMessage } from './lib/whatsappShare'
 import type { MerchantAdjustments, MerchantProduct, OrderRecord, PaymentLink, PaymentMethod, PaymentProvider, PriceAdjustment, Product, Role, UserProfile } from './lib/types'
 import { roleChangeDisposition } from './lib/adminRoleManagement'
+import { newlyVerifiedOrders } from './lib/paymentAnnouncements'
+import { webBuildLabel } from './lib/version'
 
 const roleNames: Record<Role, string> = {
   COMERCIANTE: 'Comerciante', ADMINISTRADOR: 'Administrador',
@@ -62,6 +64,14 @@ function paymentMethodsForLink(link: PaymentLink): PaymentMethod[] {
   }]
 }
 
+function announceBrowserPayment(order: OrderRecord) {
+  if (document.visibilityState !== 'visible' || !('speechSynthesis' in window)) return
+  const amount = new Intl.NumberFormat('es-CO').format(order.totalAmount)
+  const announcement = new SpeechSynthesisUtterance(`VeriPago: recibiste ${amount} pesos. Pedido ${order.customerName || order.orderCode}.`)
+  announcement.lang = 'es-CO'
+  announcement.rate = 0.92
+  window.speechSynthesis.speak(announcement)
+}
 function PaymentProviderLogo({ provider, className = '' }: { provider: PaymentProvider; className?: string }) {
   const wallet = walletProviders.find((item) => item.id === provider)
   return wallet?.logo
@@ -121,7 +131,10 @@ export default function App() {
 
   return <>
     <header className="topbar">
-      <Link className="brand-lockup" to="/" aria-label="VeriPago inicio"><img src={brand} alt="VeriPago" /></Link>
+      <div className="brand-group">
+        <Link className="brand-lockup" to="/" aria-label="VeriPago inicio"><img src={brand} alt="VeriPago" /></Link>
+        {user && <span className="topbar-version">{webBuildLabel}</span>}
+      </div>
       {!user && <nav className={menuOpen ? 'nav-links open' : 'nav-links'}>
         <a href="#como-funciona" onClick={() => setMenuOpen(false)}>Cómo funciona</a>
         <a href="#beneficios" onClick={() => setMenuOpen(false)}>Beneficios</a>
@@ -302,6 +315,8 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
   const [selectedProvider, setSelectedProvider] = useState<PaymentProvider>('NEQUI')
   const [walletDrafts, setWalletDrafts] = useState<Record<PaymentProvider, WalletDraft>>({ NEQUI: emptyWalletDraft(), DAVIPLATA: emptyWalletDraft(), BRE_B: emptyWalletDraft(), OTHER: emptyWalletDraft() })
   const [filter, setFilter] = useState('')
+  const [paymentNotice, setPaymentNotice] = useState('')
+  const serverOrders = useRef<OrderRecord[] | null>(null)
 
   const refresh = async () => {
     try {
@@ -332,6 +347,21 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
     } catch (e) { setError(errorText(e)) }
   }
   useEffect(() => { if (db) void refresh() }, [user.uid])
+  useEffect(() => {
+    if (!db) return
+    serverOrders.current = null
+    return watchOrders(user.uid, 'COMERCIANTE', (nextOrders, fromCache) => {
+      const previousOrders = serverOrders.current
+      if (!fromCache && previousOrders) {
+        for (const order of newlyVerifiedOrders(previousOrders, nextOrders)) {
+          setPaymentNotice(`${order.orderCode} · ${formatCOP(order.totalAmount)}`)
+          announceBrowserPayment(order)
+        }
+      }
+      if (!fromCache) serverOrders.current = nextOrders
+      setOrders(nextOrders)
+    }, (reason) => setError(errorText(reason)))
+  }, [user.uid])
   const cartLines = cart.flatMap((line) => {
     const product = products.find((item) => item.id === line.productId)
     return product && line.qty > 0 ? [{ product, qty: line.qty }] : []
@@ -432,6 +462,7 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
   const paidTotal = orders.filter((order) => order.paymentStatus.startsWith('VERIFIED')).reduce((sum, order) => sum + order.totalAmount, 0)
 
   return <DashboardShell user={user} eyebrow="ESPACIO COMERCIANTE" title="Tu negocio, en orden." subtitle="Cobra sin fricción y entrega con la tranquilidad de un pago verificado.">
+    {paymentNotice && <div className="payment-live-notice" role="status" aria-live="polite"><BadgeCheck size={16} /> Pago verificado: {paymentNotice}<button type="button" aria-label="Cerrar aviso" onClick={() => setPaymentNotice('')}><X size={14} /></button></div>}
     <div className="dashboard-stats"><Stat icon={<Wallet />} label="Recaudado verificado" value={formatCOP(paidTotal)} tone="green" /><Stat icon={<Clock3 />} label="Por confirmar" value={`${orders.filter((o) => o.paymentStatus === 'PENDING').length} pedidos`} tone="purple" /><Stat icon={<Link2 />} label="Enlaces activos" value={`${links.filter((l) => l.isActive).length}`} tone="blue" /></div>
     <div className="dashboard-tabs"><button className={tab === 'cobrar' ? 'active' : ''} onClick={() => setTab('cobrar')}><QrCode size={16} /> Cobrar</button><button className={tab === 'pedidos' ? 'active' : ''} onClick={() => setTab('pedidos')}><PackageCheck size={16} /> Pedidos <span className="tab-count">{orders.length}</span></button><button className={tab === 'productos' ? 'active' : ''} onClick={() => setTab('productos')}><Store size={16} /> Productos <span className="tab-count">{products.length}</span></button><button className={tab === 'perfil' ? 'active' : ''} onClick={() => setTab('perfil')}><CircleHelp size={16} /> Perfil</button><button className={tab === 'links' ? 'active' : ''} onClick={() => setTab('links')}><Link2 size={16} /> Mis enlaces</button><button className={tab === 'about' ? 'active' : ''} onClick={() => setTab('about')}><Info size={16} /> Acerca de</button></div>
     {error && <div className="inline-error">{error}</div>}
@@ -443,7 +474,7 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
       <div className="charge-wallet-choices">{walletProviders.slice(0, 3).map((wallet) => { const configured = walletDrafts[wallet.id].qrImageUrl !== '' || (wallet.id !== 'OTHER' && !!merchantSettings.wallets[wallet.id]); return <PaymentProviderChoice key={wallet.id} provider={wallet.id} selected={selectedProvider === wallet.id} onSelect={() => { if (configured) setSelectedProvider(wallet.id) }} disabled={!configured} logoOnly /> })}</div>
       <label className="field-label">WhatsApp del cliente<input inputMode="tel" value={customerWhatsapp} onChange={(event) => setCustomerWhatsapp(event.target.value.replace(/[^\d+ ]/g, '').slice(0, 20))} placeholder="300 000 00 00" /></label>
       <div className="dual-actions"><button className="button button-primary" onClick={createQrOrder} disabled={working || !checkoutItems.length}><QrCode size={17} /> Mostrar QR</button><button className="button button-whatsapp" onClick={createShareLink} disabled={working || !checkoutItems.length}><span className="wa-mark">◉</span> Compartir por WhatsApp</button></div><p className="helper-line"><ShieldCheck size={14} /> Tu dinero llega directo a tu billetera. 0% comisión de VeriPago; Nequi, DaviPlata o Bre-B podrían cobrar la suya.</p>
-    </section><section className="panel insight-panel"><div className="panel-heading"><span className="panel-heading-icon violet"><Bell size={20} /></span><div><h2>Así funciona tu cobro</h2><p>VeriPago acompaña cada paso.</p></div></div><div className="timeline"><div className="timeline-step done"><span><Check size={14} /></span><div><b>Armas el pedido</b><small>Agrega productos, cantidad y valor.</small></div></div><div className="timeline-step done"><span><QrCode size={14} /></span><div><b>El cliente transfiere</b><small>Escanea tu QR y paga directo a tu cuenta.</small></div></div><div className="timeline-step"><span><Bell size={14} /></span><div><b>VeriPago te avisa</b><small>La app confirma el pago y te lo anuncia.</small></div></div><div className="timeline-step"><span><Truck size={14} /></span><div><b>Entregas con confianza</b><small>Marca el pedido entregado cuando quieras.</small></div></div></div><div className="device-state"><span className="device-symbol"><Smartphone size={20} /></span><span><b>App VeriPago para Android</b><small>Vincula tu celular receptor</small></span><span className="device-offline"><i /> Por configurar</span></div><div className="qr-tip"><ShieldCheck size={18} /><span>VeriPago solo lee las notificaciones de pago. Nunca pedimos tu clave bancaria.</span></div></section></div>}
+    </section><section className="panel insight-panel"><div className="panel-heading"><span className="panel-heading-icon violet"><Bell size={20} /></span><div><h2>Así funciona tu cobro</h2><p>VeriPago acompaña cada paso.</p></div></div><div className="timeline"><div className="timeline-step done"><span><Check size={14} /></span><div><b>Armas el pedido</b><small>Agrega productos, cantidad y valor.</small></div></div><div className="timeline-step done"><span><QrCode size={14} /></span><div><b>El cliente transfiere</b><small>Escanea tu QR y paga directo a tu cuenta.</small></div></div><div className="timeline-step"><span><Bell size={14} /></span><div><b>VeriPago te avisa</b><small>Android confirma el pago y la página actualiza y puede leer el cambio si el navegador está visible.</small></div></div><div className="timeline-step"><span><Truck size={14} /></span><div><b>Entregas con confianza</b><small>Marca el pedido entregado cuando quieras.</small></div></div></div><div className="device-state"><span className="device-symbol"><Smartphone size={20} /></span><span><b>App VeriPago para Android</b><small>La captura de avisos del banco requiere permiso en Android.</small></span><span className="device-offline"><i /> Por configurar</span></div><div className="qr-tip"><ShieldCheck size={18} /><span>El navegador no puede interceptar avisos de otras apps; aquí llegan los estados que Android sincroniza. Nunca pedimos claves bancarias.</span></div></section></div>}
     {tab === 'pedidos' && <OrderTable orders={filteredOrders} filter={filter} setFilter={setFilter} markItemDelivered={markItemDelivered} deliveryWorking={deliveryWorking} markDelivered={markDelivered} exportEnabled />}
     {tab === 'productos' && <div className="catalog-layout"><MerchantCatalogPanel user={user} products={products} onProductsChanged={setProducts} /><MerchantAdjustmentsPanel value={adjustments} onChange={setAdjustments} /></div>}
     {tab === 'perfil' && <MerchantProfilePanel user={user} value={merchantSettings} onChange={(settings) => {
@@ -545,6 +576,10 @@ function AdminDashboard({ user, onSelfRoleChange }: { user: UserProfile; onSelfR
     } catch (e) { setError(errorText(e)) }
   }
   useEffect(() => { void refresh() }, [])
+  useEffect(() => {
+    if (!db) return
+    return watchAllOrders((nextOrders) => setOrders(nextOrders), (reason) => setError(errorText(reason)))
+  }, [])
   const matchRegex = () => {
     try {
       const result = parseNotification(amountRegex, senderRegex, regexText)
