@@ -31,3 +31,4 @@
 .wallet-pills{display:flex;align-items:center;gap:9px}
 .wallet-pills img{display:block;width:34px;height:34px;object-fit:cover;border:1px solid rgba(28,48,75,.12);border-radius:50%;background:#fff;box-shadow:0 2px 7px rgba(20,43,72,.1)}
 @media(max-width:680px){.wallet-pills{gap:7px}.wallet-pills img{width:30px;height:30px}}
+@media(max-width:680px){.dashboard-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;overflow:visible;width:100%}.dashboard-tabs button{min-width:0;justify-content:center;white-space:normal;text-align:center;padding:10px 3px;gap:5px;margin-bottom:0}.dashboard-tabs button svg{flex:none;width:14px}}
