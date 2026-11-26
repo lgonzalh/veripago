@@ -3,8 +3,8 @@ import { getBuildLabel, mobileVersionName, webBuildLabel } from './version'
 
 describe('shared app version', () => {
   it('uses the same release number and display label as Android', () => {
-    expect(mobileVersionName).toBe('1.0.0-alpha.69')
-    expect(webBuildLabel).toBe('Ver 1.0 build Venus')
+    expect(mobileVersionName).toBe('1.0.0-alpha.70')
+    expect(webBuildLabel).toBe('Ver 1.0 build Vulcan')
   })
 
   it('continues from Greek and Latin labels through deities, NATO, minerals, cats and colors', () => {
@@ -15,6 +15,7 @@ describe('shared app version', () => {
     expect(getBuildLabel(66)).toBe('Ceres')
     expect(getBuildLabel(68)).toBe('Mars')
     expect(getBuildLabel(69)).toBe('Venus')
+    expect(getBuildLabel(70)).toBe('Vulcan')
     expect(getBuildLabel(74)).toBe('Janus')
     expect(getBuildLabel(75)).toBe('Alpha')
     expect(getBuildLabel(100)).toBe('Zulu')
