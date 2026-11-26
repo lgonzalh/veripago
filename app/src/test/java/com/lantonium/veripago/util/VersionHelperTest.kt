@@ -16,6 +16,7 @@ class VersionHelperTest {
         assertEquals("Hermes", VersionHelper.getBuildLabel(61))
         assertEquals("Dionysus", VersionHelper.getBuildLabel(62))
         assertEquals("Jupiter", VersionHelper.getBuildLabel(63))
+        assertEquals("Neptune", VersionHelper.getBuildLabel(65))
         assertEquals("Janus", VersionHelper.getBuildLabel(74))
         assertEquals("Zeus-2", VersionHelper.getBuildLabel(75))
     }
