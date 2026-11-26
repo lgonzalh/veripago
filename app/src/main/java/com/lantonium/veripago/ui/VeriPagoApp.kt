@@ -551,7 +551,7 @@ fun VeriPagoApp(activity: Activity) {
                         "COMERCIANTE" -> listOf("inicio" to "Cobrar", "pedidos" to "Pedidos", "catalogo" to "Productos", "perfil" to "Perfil")
                         "ADMINISTRADOR" -> listOf(
                             "inicio" to "Resumen",
-                            "reglas" to "Reglas Regex",
+                            "reglas" to "Reglas",
                             "usuarios" to "Usuarios",
                             "plataforma" to "Plataforma",
                         )
@@ -574,7 +574,16 @@ fun VeriPagoApp(activity: Activity) {
                                 }
                                 Icon(icon, contentDescription = null)
                             },
-                            label = { Text(label, fontSize = DesignTokens.bodyText, maxLines = 1) },
+                            label = {
+                                Text(
+                                    label,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    fontSize = DesignTokens.bodyText,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
                         )
                     }
                 }
