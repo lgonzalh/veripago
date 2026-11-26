@@ -1,4 +1,5 @@
 import java.util.Properties
+import groovy.json.JsonSlurper
 
 plugins {
     id("com.android.application")
@@ -16,6 +17,12 @@ fun configuredValue(property: String, environment: String) =
     (localProperties.getProperty(property) ?: System.getenv(environment) ?: "")
         .replace("\\", "\\\\").replace("\"", "\\\"")
 
+val appVersionData = JsonSlurper().parse(rootProject.file("app-version.json")) as Map<*, *>
+val appDisplayVersion = appVersionData["displayVersion"] as String
+val appBuildNumber = (appVersionData["buildNumber"] as Number).toInt()
+val appBuildLabels = (appVersionData["buildLabels"] as List<*>).joinToString("|")
+val appBuildLabelCycleStartIndex = (appVersionData["buildLabelCycleStartIndex"] as Number).toInt()
+
 android {
     namespace = "com.lantonium.veripago"
     compileSdk = 35
@@ -24,14 +31,17 @@ android {
         applicationId = "com.lantonium.veripago"
         minSdk = 26
         targetSdk = 35
-        versionCode = 65
-        versionName = "1.0.0-alpha.65"
+        versionCode = appBuildNumber
+        versionName = "$appDisplayVersion.0-alpha.$appBuildNumber"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "FIREBASE_API_KEY", "\"${configuredValue("firebaseApiKey", "VERIPAGO_FIREBASE_API_KEY")}\"")
         buildConfigField("String", "FIREBASE_APP_ID", "\"${configuredValue("firebaseAppId", "VERIPAGO_FIREBASE_APP_ID")}\"")
         buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${configuredValue("firebaseProjectId", "VERIPAGO_FIREBASE_PROJECT_ID")}\"")
         buildConfigField("String", "FIREBASE_STORAGE_BUCKET", "\"${configuredValue("firebaseStorageBucket", "VERIPAGO_FIREBASE_STORAGE_BUCKET")}\"")
         buildConfigField("String", "WEB_CLIENT_ID", "\"${configuredValue("webClientId", "VERIPAGO_WEB_CLIENT_ID")}\"")
+        buildConfigField("String", "DISPLAY_VERSION", "\"$appDisplayVersion\"")
+        buildConfigField("String", "BUILD_LABELS", "\"$appBuildLabels\"")
+        buildConfigField("int", "BUILD_LABEL_CYCLE_START_INDEX", "$appBuildLabelCycleStartIndex")
     }
 
     buildFeatures {
