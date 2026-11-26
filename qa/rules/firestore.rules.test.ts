@@ -93,6 +93,19 @@ describe('Firestore security rules', () => {
     ))
   })
 
+  it('allows administrators to change other users roles and their own role, but blocks merchants', async () => {
+    await seedUser('admin-role-1', 'ADMINISTRADOR')
+    await seedUser('merchant-role-1', 'COMERCIANTE')
+    await seedUser('merchant-role-2', 'COMERCIANTE')
+    const admin = googleUser('admin-role-1')
+    const merchant = googleUser('merchant-role-1')
+
+    await assertFails(updateDoc(doc(merchant, 'users', 'merchant-role-2'), { role: 'ADMINISTRADOR' }))
+    await assertSucceeds(updateDoc(doc(admin, 'users', 'merchant-role-1'), { role: 'ADMINISTRADOR' }))
+    await assertSucceeds(updateDoc(doc(admin, 'users', 'admin-role-1'), { role: 'COMERCIANTE' }))
+    await assertFails(updateDoc(doc(admin, 'users', 'merchant-role-2'), { role: 'ADMINISTRADOR' }))
+  })
+
   it('allows merchants to create their own pending orders only', async () => {
     await seedUser('merchant-1', 'COMERCIANTE')
     const db = googleUser('merchant-1')
