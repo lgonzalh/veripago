@@ -120,6 +120,22 @@ export async function getOrders(uid: string, role: Role) {
   const result = await getDocs(query(collection(db, 'orders'), where(key, '==', uid), orderBy('createdAt', 'desc')))
   return result.docs.map((item) => ({ ...item.data(), id: item.id }) as OrderRecord)
 }
+export function watchOrders(uid: string, role: Role, callback: (orders: OrderRecord[], fromCache: boolean) => void, onError?: (error: unknown) => void): Unsubscribe {
+  const { db } = requireServices()
+  const key = role === 'COMERCIANTE' ? 'merchantId' : 'customerUid'
+  const ordersQuery = query(collection(db, 'orders'), where(key, '==', uid), orderBy('createdAt', 'desc'))
+  return onSnapshot(ordersQuery, { includeMetadataChanges: true }, (snapshot) => {
+    callback(snapshot.docs.map((item) => ({ ...item.data(), id: item.id }) as OrderRecord), snapshot.metadata.fromCache)
+  }, onError)
+}
+
+export function watchAllOrders(callback: (orders: OrderRecord[], fromCache: boolean) => void, onError?: (error: unknown) => void): Unsubscribe {
+  const { db } = requireServices()
+  const ordersQuery = query(collection(db, 'orders'), orderBy('createdAt', 'desc'))
+  return onSnapshot(ordersQuery, { includeMetadataChanges: true }, (snapshot) => {
+    callback(snapshot.docs.map((item) => ({ ...item.data(), id: item.id }) as OrderRecord), snapshot.metadata.fromCache)
+  }, onError)
+}
 
 export async function markOrderDelivered(orderId: string) {
   const { db } = requireServices()
