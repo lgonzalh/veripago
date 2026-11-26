@@ -174,6 +174,8 @@ import com.lantonium.veripago.util.VersionHelper
 import com.lantonium.veripago.util.buildPaymentWhatsAppMessage
 import com.lantonium.veripago.service.PaymentMonitorService
 import com.lantonium.veripago.service.VoiceConfirmationEngine
+import com.lantonium.veripago.service.VoiceTestState
+import com.lantonium.veripago.service.voiceTestStatusMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -776,6 +778,13 @@ private fun ProfileScreen(
     val keyboardVisible = rememberKeyboardVisible()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var voiceTestState by remember(profile.uid) { mutableStateOf(VoiceTestState.INITIALIZING) }
+    val adminVoiceConfirmation = remember(context, profile.uid, profile.role) {
+        if (profile.role == "ADMINISTRADOR") VoiceConfirmationEngine(context) { voiceTestState = it } else null
+    }
+    DisposableEffect(adminVoiceConfirmation) {
+        onDispose { adminVoiceConfirmation?.release() }
+    }
     var whatsappNumber by rememberSaveable(profile.uid) { mutableStateOf("") }
     var whatsappDraft by rememberSaveable(profile.uid) { mutableStateOf("") }
     var paymentMethods by remember(profile.uid) { mutableStateOf(emptyList<AndroidPaymentMethod>()) }
@@ -852,6 +861,9 @@ private fun ProfileScreen(
                         Text(if (profile.role == "ADMINISTRADOR") "Administrador" else "Comerciante", color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Medium)
                     }
                 }
+            }
+            if (profile.role == "ADMINISTRADOR" && adminVoiceConfirmation != null) {
+                AdminVoiceTestCard(voiceTestState, adminVoiceConfirmation::announceTest)
             }
         }
         if (profile.role == "COMERCIANTE") {
@@ -1987,7 +1999,8 @@ private fun AdminScreen() {
     val repository = remember { AdminRepository() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val voiceConfirmation = remember(context) { VoiceConfirmationEngine(context) }
+    var voiceTestState by remember { mutableStateOf(VoiceTestState.INITIALIZING) }
+    val voiceConfirmation = remember(context) { VoiceConfirmationEngine(context) { voiceTestState = it } }
     DisposableEffect(voiceConfirmation) { onDispose { voiceConfirmation.release() } }
     var overview by remember { mutableStateOf<AdminOverview?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -2027,21 +2040,7 @@ private fun AdminScreen() {
             MiniMetric("Comercios registrados", "${overview?.merchantsRegistered ?: 0}", Color(0xFF8057D9), Modifier.fillMaxWidth())
         }
         item {
-            AppCard {
-                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.VolumeUp, null, tint = Color(0xFF3475D3))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Prueba de texto a voz", color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold)
-                    }
-                    Text("Escucha cómo suena el aviso de VeriPago. Es una simulación, no un pago real.", color = Muted, fontSize = DesignTokens.bodyText, lineHeight = 20.sp)
-                    Button(onClick = { voiceConfirmation.announceTest() }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.VolumeUp, contentDescription = null)
-                        Spacer(Modifier.width(7.dp))
-                        Text("Probar texto a voz")
-                    }
-                }
-            }
+            AdminVoiceTestCard(voiceTestState, voiceConfirmation::announceTest)
         }
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -2056,6 +2055,36 @@ private fun AdminScreen() {
         val recentOrders = overview?.orders.orEmpty()
         if (!loading && recentOrders.isEmpty()) item { EmptyCard("Todavía no hay pedidos registrados.") }
         items(recentOrders, key = { it.id }) { order -> AdminOrderRow(order) }
+    }
+}
+
+@Composable
+private fun AdminVoiceTestCard(state: VoiceTestState, onTest: () -> Unit) {
+    AppCard {
+        Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.VolumeUp, null, tint = Color(0xFF3475D3))
+                Spacer(Modifier.width(8.dp))
+                Text("Prueba de texto a voz", color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold)
+            }
+            Text("Escucha cómo suena el aviso de VeriPago. Es una prueba de voz, no un pago real.", color = Muted, fontSize = DesignTokens.bodyText, lineHeight = 20.sp)
+            Button(onClick = onTest, enabled = state != VoiceTestState.SPEAKING, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.VolumeUp, contentDescription = null)
+                Spacer(Modifier.width(7.dp))
+                Text(if (state == VoiceTestState.SPEAKING) "Reproduciendo…" else "Probar texto a voz")
+            }
+            Text(
+                voiceTestStatusMessage(state),
+                color = when (state) {
+                    VoiceTestState.ERROR -> Color(0xFFB54743)
+                    VoiceTestState.COMPLETED -> Green
+                    else -> Muted
+                },
+                fontSize = DesignTokens.fieldLabel,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

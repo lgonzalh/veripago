@@ -20,7 +20,7 @@ class VersionHelperTest {
         assertEquals("Ceres", VersionHelper.getBuildLabel(66))
         assertEquals("Mars", VersionHelper.getBuildLabel(68))
         assertEquals("Venus", VersionHelper.getBuildLabel(69))
-        assertEquals("Ver 1.0 build Mars", VersionHelper.getGreekVersionString())
+        assertEquals("Ver 1.0 build Venus", VersionHelper.getGreekVersionString())
         assertEquals("Janus", VersionHelper.getBuildLabel(74))
         assertEquals("Alpha", VersionHelper.getBuildLabel(75))
         assertEquals("Zulu", VersionHelper.getBuildLabel(100))
