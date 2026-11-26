@@ -5,6 +5,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.content.ContextCompat
 import com.lantonium.veripago.AppGraph
+import com.lantonium.veripago.data.BankNotificationParser
 import com.lantonium.veripago.data.FirebaseClients
 import com.lantonium.veripago.data.PendingSyncScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -37,8 +38,8 @@ class PaymentNotificationListenerService : NotificationListenerService() {
         if (text.isBlank()) return
 
         serviceScope.launch {
-            val rule = AppGraph.database.bankRuleDao().getActive()
-                .firstOrNull { it.androidPackage == sbn.packageName } ?: return@launch
+            val rules = AppGraph.database.bankRuleDao().getActive()
+            val rule = BankNotificationParser.matchingRule(text, sbn.packageName, rules) ?: return@launch
             val match = AppGraph.payments.process(
                 merchantId = user.uid,
                 sourcePackage = sbn.packageName,

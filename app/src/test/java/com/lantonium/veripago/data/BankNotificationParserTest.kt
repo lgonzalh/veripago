@@ -37,6 +37,49 @@ class BankNotificationParserTest {
     }
 
     @Test
+    fun `selects a later active rule when earlier rule for same package does not parse`() {
+        val notification = "Transferencia recibida de Ana Pérez por $ 75.000"
+        val staleFormat = rule().copy(
+            ruleId = "nequi-old-format",
+            amountRegex = "(?i)valor abonado:\\s*([\\d.,]+)",
+            senderRegex = "",
+        )
+        val currentFormat = rule().copy(
+            ruleId = "nequi-current-format",
+            amountRegex = "(?i)por\\s*\\$\\s*([\\d.,]+)",
+            senderRegex = "(?i)de\\s+([\\p{L} ]+?)\\s+por",
+        )
+
+        assertSame(
+            currentFormat,
+            BankNotificationParser.matchingRule(notification, "com.nequi", listOf(staleFormat, currentFormat)),
+        )
+    }
+
+    @Test
+    fun `rule selection ignores inactive and different package rules`() {
+        val notification = "Transferencia recibida de Ana Pérez por $ 75.000"
+        val matchingRegexOtherPackage = rule().copy(
+            ruleId = "other-wallet",
+            androidPackage = "com.other.wallet",
+            amountRegex = "(?i)por\\s*\\$\\s*([\\d.,]+)",
+        )
+        val inactiveMatchingRegex = matchingRegexOtherPackage.copy(
+            ruleId = "inactive-nequi",
+            androidPackage = "com.nequi",
+            isActive = false,
+        )
+
+        assertNull(
+            BankNotificationParser.matchingRule(
+                notification,
+                "com.nequi",
+                listOf(matchingRegexOtherPackage, inactiveMatchingRegex),
+            ),
+        )
+    }
+
+    @Test
     fun `invalid or unmatched notification rules do not crash parsing`() {
         assertNull(BankNotificationParser.parse("sin monto", rule()))
         assertNull(BankNotificationParser.parse("$ 1.000", rule().copy(amountRegex = "[")))

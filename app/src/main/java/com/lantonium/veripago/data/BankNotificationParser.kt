@@ -8,6 +8,15 @@ import kotlin.math.max
 data class ParsedTransfer(val amount: Long, val sender: String)
 
 object BankNotificationParser {
+    /**
+     * Selects the first active rule for this notification that can actually parse it.
+     * More than one wallet rule may target the same app package when notification formats vary.
+     */
+    fun matchingRule(text: String, sourcePackage: String, rules: List<BankRuleEntity>): BankRuleEntity? =
+        rules.asSequence()
+            .filter { it.isActive && it.androidPackage == sourcePackage }
+            .firstOrNull { parse(text, it) != null }
+
     fun parse(text: String, rule: BankRuleEntity): ParsedTransfer? {
         return try {
             val amountMatch = Regex(rule.amountRegex).find(text) ?: return null
