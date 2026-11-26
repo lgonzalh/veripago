@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test
 
 class VersionHelperTest {
     @Test
-    fun `build labels progress through Greek then Latin alphabets before deities`() {
+    fun `build labels progress through Greek Latin deities NATO stones cats and colors`() {
         assertEquals("alfa", VersionHelper.getBuildLabel(1))
         assertEquals("omega", VersionHelper.getBuildLabel(24))
         assertEquals("a", VersionHelper.getBuildLabel(25))
@@ -19,8 +19,17 @@ class VersionHelperTest {
         assertEquals("Neptune", VersionHelper.getBuildLabel(65))
         assertEquals("Ceres", VersionHelper.getBuildLabel(66))
         assertEquals("Mars", VersionHelper.getBuildLabel(68))
+        assertEquals("Venus", VersionHelper.getBuildLabel(69))
         assertEquals("Ver 1.0 build Mars", VersionHelper.getGreekVersionString())
         assertEquals("Janus", VersionHelper.getBuildLabel(74))
-        assertEquals("Zeus-2", VersionHelper.getBuildLabel(75))
+        assertEquals("Alpha", VersionHelper.getBuildLabel(75))
+        assertEquals("Zulu", VersionHelper.getBuildLabel(100))
+        assertEquals("Amber", VersionHelper.getBuildLabel(101))
+        assertEquals("Granite", VersionHelper.getBuildLabel(107))
+        assertEquals("Guepardo", VersionHelper.getBuildLabel(108))
+        assertEquals("Puma", VersionHelper.getBuildLabel(113))
+        assertEquals("Carmesí", VersionHelper.getBuildLabel(114))
+        assertEquals("Ocre", VersionHelper.getBuildLabel(119))
+        assertEquals("Zeus-2", VersionHelper.getBuildLabel(120))
     }
 }
