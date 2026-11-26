@@ -38,6 +38,7 @@ import type { ParserWalletChoice } from './lib/bankParserRuleConfig'
 import { buildCustomerWhatsAppUrl, buildPaymentWhatsAppMessage } from './lib/whatsappShare'
 import type { MerchantAdjustments, MerchantProduct, OrderRecord, PaymentLink, PaymentMethod, PaymentProvider, PriceAdjustment, Product, Role, UserProfile } from './lib/types'
 import { newlyVerifiedOrders } from './lib/paymentAnnouncements'
+import { webBuildLabel } from './lib/version'
 
 const roleNames: Record<Role, string> = {
   COMERCIANTE: 'Comerciante', ADMINISTRADOR: 'Administrador',
@@ -129,7 +130,10 @@ export default function App() {
 
   return <>
     <header className="topbar">
-      <Link className="brand-lockup" to="/" aria-label="VeriPago inicio"><img src={brand} alt="VeriPago" /></Link>
+      <div className="brand-group">
+        <Link className="brand-lockup" to="/" aria-label="VeriPago inicio"><img src={brand} alt="VeriPago" /></Link>
+        {user && <span className="topbar-version">{webBuildLabel}</span>}
+      </div>
       {!user && <nav className={menuOpen ? 'nav-links open' : 'nav-links'}>
         <a href="#como-funciona" onClick={() => setMenuOpen(false)}>Cómo funciona</a>
         <a href="#beneficios" onClick={() => setMenuOpen(false)}>Beneficios</a>
