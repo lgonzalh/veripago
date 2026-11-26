@@ -24,7 +24,7 @@ import nequiLogo from '../assets/logo_nequi.png'
 import { auth, db, functions, isFirebaseConfigured, storage } from './lib/firebase'
 import {
   createCheckout, createPaymentLink, getApkRelease, getOrders, getPaymentLinkBySlug,
-  getProfile, getPublicMerchantQr, markOrderDelivered, markOrderItemDelivered, signInWithGoogle, updatePaymentLink, uploadQr, watchAllOrders, watchCheckoutSession, watchOrders,
+  getPublicMerchantQr, markOrderDelivered, markOrderItemDelivered, signInWithGoogle, updatePaymentLink, uploadQr, watchAllOrders, watchCheckoutSession, watchOrders, watchUserProfile,
 } from './lib/data'
 import { getMerchantProducts } from './lib/merchantCatalog'
 import { defaultMerchantAdjustments, getMerchantAdjustments } from './lib/merchantAdjustments'
@@ -99,12 +99,31 @@ export default function App() {
   const navigate = useNavigate()
 
   useEffect(() => {
-    if (!auth) { setAuthReady(true); return }
-    return auth.onAuthStateChanged(async (firebaseUser) => {
-      try { setUser(firebaseUser ? await getProfile(firebaseUser.uid) : null) }
-      catch { setUser(null) }
-      finally { setAuthReady(true) }
+    const currentAuth = auth
+    if (!currentAuth) { setAuthReady(true); return }
+    let stopProfile: (() => void) | null = null
+    const stopAuth = currentAuth.onAuthStateChanged((firebaseUser) => {
+      stopProfile?.()
+      stopProfile = null
+      if (!firebaseUser) { setUser(null); setAuthReady(true); return }
+      setAuthReady(false)
+      try {
+        stopProfile = watchUserProfile(firebaseUser.uid, (profile, fromCache) => {
+          setUser(profile)
+          setAuthReady(true)
+          if (!profile && !fromCache) void currentAuth.signOut()
+        }, (reason) => {
+          setUser(null)
+          setLoginError(errorText(reason))
+          setAuthReady(true)
+        })
+      } catch (reason) {
+        setUser(null)
+        setLoginError(errorText(reason))
+        setAuthReady(true)
+      }
     })
+    return () => { stopProfile?.(); stopAuth() }
   }, [])
 
   const startLogin = async () => {
