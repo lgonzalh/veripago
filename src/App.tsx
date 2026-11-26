@@ -132,7 +132,7 @@ export default function App() {
     <header className="topbar">
       <div className="brand-group">
         <Link className="brand-lockup" to="/" aria-label="VeriPago inicio"><img src={brand} alt="VeriPago" /></Link>
-        {user && <span className="topbar-version">{webBuildLabel}</span>}
+        <span className="topbar-version">{webBuildLabel}</span>
       </div>
       {!user && <nav className={menuOpen ? 'nav-links open' : 'nav-links'}>
         <a href="#como-funciona" onClick={() => setMenuOpen(false)}>Cómo funciona</a>
