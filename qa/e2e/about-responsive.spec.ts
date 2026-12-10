@@ -31,6 +31,24 @@ test('About page uses a real desktop composition and compact mobile layout', asy
   expect(desktop.paragraphSize).toBeGreaterThanOrEqual(13)
   expect(desktop.overflow).toBe(false)
 
+  for (const width of [1280, 1024, 768]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.reload()
+    const intermediate = await page.locator('.about-page').evaluate((about) => {
+      const creator = about.querySelector('.about-creator')?.getBoundingClientRect()
+      const copy = about.querySelector('.about-copy')?.getBoundingClientRect()
+      return {
+        width: about.getBoundingClientRect().width,
+        creatorWidth: creator?.width ?? 0,
+        copyLeft: copy?.left ?? 0,
+        overflow: document.documentElement.scrollWidth > window.innerWidth,
+      }
+    })
+    expect(intermediate.width, `About width at ${width}px`).toBeGreaterThan(680)
+    expect(intermediate.copyLeft, `two-column layout at ${width}px`).toBeGreaterThan(intermediate.creatorWidth)
+    expect(intermediate.overflow, `horizontal overflow at ${width}px`).toBe(false)
+  }
+
   await page.setViewportSize({ width: 390, height: 844 })
   await page.reload()
   const mobile = await page.locator('.about-page').evaluate((about) => {
