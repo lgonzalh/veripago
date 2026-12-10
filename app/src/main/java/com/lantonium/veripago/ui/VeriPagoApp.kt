@@ -544,7 +544,13 @@ fun VeriPagoApp(activity: Activity) {
             if (!loading && profile != null && currentRoute != "acerca" && !keyboardVisible) {
                 NavigationBar(containerColor = Color.White) {
                     val entries = when (profile?.role) {
-                        "COMERCIANTE" -> listOf("inicio" to "Cobrar", "pedidos" to "Pedidos", "catalogo" to "Productos", "perfil" to "Perfil")
+                        "COMERCIANTE" -> listOf(
+                            "inicio" to "Cobrar",
+                            "estado" to "Escuchar",
+                            "pedidos" to "Pedidos",
+                            "catalogo" to "Productos",
+                            "perfil" to "Perfil",
+                        )
                         "ADMINISTRADOR" -> listOf(
                             "inicio" to "Resumen",
                             "reglas" to "Reglas",
@@ -573,6 +579,7 @@ fun VeriPagoApp(activity: Activity) {
                                     "pedidos" -> Icons.Default.CheckCircle
                                     "catalogo" -> Icons.Default.Storefront
                                     "perfil" -> Icons.Default.AccountCircle
+                                    "estado" -> Icons.Default.NotificationsActive
                                     "reglas" -> Icons.Default.NotificationsActive
                                     "usuarios" -> Icons.Default.AccountCircle
                                     "plataforma" -> Icons.Default.Storefront
@@ -646,7 +653,7 @@ fun VeriPagoApp(activity: Activity) {
                     }
                 }
                 composable("estado") {
-                    ListenerStatusScreen(
+                    ListenScreen(
                         isDemo = profile?.let(::isDemoMerchant) == true,
                         allowed = listenerAccessGranted,
                         onOpenSettings = { openPaymentListenerSettings(context) },
