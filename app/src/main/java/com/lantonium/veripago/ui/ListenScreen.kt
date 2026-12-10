@@ -83,16 +83,11 @@ internal fun ListenScreen(
     var settingsError by rememberSaveable { mutableStateOf(false) }
     val mode = ListenMode.valueOf(modeKey)
     val sessionCapture = captures.firstOrNull {
-        listening.not() &&
-            sessionStartedAt > 0L &&
-            it.receivedAt >= sessionStartedAt &&
-            isWalletNotificationPackage(it.sourcePackage)
-    } ?: captures.firstOrNull {
-        listening &&
-            sessionStartedAt > 0L &&
+        sessionStartedAt > 0L &&
             it.receivedAt >= sessionStartedAt &&
             isWalletNotificationPackage(it.sourcePackage)
     }
+    val latestWalletCapture = captures.firstOrNull { isWalletNotificationPackage(it.sourcePackage) }
 
     LaunchedEffect(listening, mode, sessionStartedAt) {
         if (!listening || mode != ListenMode.TIMED) return@LaunchedEffect
@@ -241,17 +236,34 @@ internal fun ListenScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.NotificationsActive, null, tint = Color(BLUE), modifier = Modifier.size(19.dp))
                     Spacer(Modifier.width(7.dp))
-                    Text("Última captura de esta sesión", color = ListenNavy, fontWeight = FontWeight.Bold, fontSize = DesignTokens.bodyText)
+                    Text(
+                        if (sessionCapture != null) "Última captura de esta sesión" else "Última captura registrada",
+                        color = ListenNavy,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = DesignTokens.bodyText,
+                    )
                 }
                 HorizontalDivider(color = Color(0xFFE0E7F0))
-                if (sessionCapture == null) {
+                if (sessionCapture == null && listening) {
                     Text(
-                        if (listening) "Esperando una PUSH de Nequi o DaviPlata…" else "Aún no hay una captura en esta sesión.",
+                        "Esperando una PUSH nueva de Nequi o DaviPlata…",
                         color = ListenMuted,
                         fontSize = DesignTokens.bodyText,
                     )
+                }
+                if (sessionCapture == null && !listening) {
+                    Text(
+                        "Aún no hay una captura en esta sesión.",
+                        color = ListenMuted,
+                        fontSize = DesignTokens.bodyText,
+                    )
+                }
+                val displayedCapture = sessionCapture ?: latestWalletCapture
+                if (displayedCapture == null) {
+                    Text("No hay capturas bancarias registradas.", color = ListenMuted, fontSize = DesignTokens.bodyText)
                 } else {
-                    CaptureSummary(sessionCapture)
+                    if (sessionCapture == null && listening) HorizontalDivider(color = Color(0xFFE0E7F0))
+                    CaptureSummary(displayedCapture)
                 }
             }
         }
