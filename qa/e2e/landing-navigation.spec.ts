@@ -38,6 +38,7 @@ test('landing navigation works from the mobile menu and another route', async ({
 
   await page.evaluate(() => window.scrollTo(0, 0))
   await page.goto('acerca-de')
+  await page.getByRole('button', { name: 'Abrir menú' }).click()
   await page.getByRole('link', { name: 'Beneficios' }).click()
   await expect.poll(() => page.evaluate(() => window.location.pathname)).toBe('/VeriPago/')
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#beneficios')
