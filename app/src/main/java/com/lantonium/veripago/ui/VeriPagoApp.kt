@@ -557,7 +557,17 @@ fun VeriPagoApp(activity: Activity) {
                         val selected = currentRoute == route
                         NavigationBarItem(
                             selected = selected,
-                            onClick = { nav.navigate(route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } },
+                            onClick = {
+                                nav.navigate(route) {
+                                    val isStartDestination = route == nav.graph.findStartDestination().route
+                                    popUpTo(nav.graph.findStartDestination().id) {
+                                        inclusive = isStartDestination
+                                        saveState = !isStartDestination
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = !isStartDestination
+                                }
+                            },
                             icon = {
                                 val icon = when (route) {
                                     "pedidos" -> Icons.Default.CheckCircle
@@ -861,11 +871,13 @@ private fun ProfileScreen(
                 AdminVoiceTestCard(voiceTestState, adminVoiceConfirmation::announceTest)
             }
         }
-        EditableProfileCard(
-            profile = profile,
-            compact = keyboardVisible,
-            onProfileUpdated = onProfileUpdated,
-        )
+        if (profile.role == "ADMINISTRADOR") {
+            EditableProfileCard(
+                profile = profile,
+                compact = keyboardVisible,
+                onProfileUpdated = onProfileUpdated,
+            )
+        }
         if (profile.role == "COMERCIANTE") {
             AppCard {
                 Column(Modifier.fillMaxWidth().padding(if (keyboardVisible) 8.dp else 10.dp), verticalArrangement = Arrangement.spacedBy(if (keyboardVisible) 4.dp else 6.dp)) {
@@ -1907,7 +1919,7 @@ internal fun formatColombianWhatsappNumber(raw: String): String {
         digits.length == 10 && digits.startsWith('3') -> digits
         else -> return raw
     }
-    return "${nationalNumber.take(3)} ${nationalNumber.substring(3, 6)} ${nationalNumber.substring(6, 8)} ${nationalNumber.substring(8, 10)}"
+    return nationalNumber
 }
 
 private const val NEQUI_PACKAGE = "com.nequi.MobileApp"
