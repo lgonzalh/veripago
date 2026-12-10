@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowDownToLine, ArrowRight, BadgeCheck, Bell, Check, ChevronDown,
@@ -154,12 +154,34 @@ export default function App() {
     setMenuOpen(false)
   }
 
+  const goToLandingSection = (event: MouseEvent<HTMLAnchorElement>, sectionId: string) => {
+    event.preventDefault()
+    setMenuOpen(false)
+    const reveal = () => {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const target = document.getElementById(sectionId)
+        if (!target) return
+        const header = document.querySelector<HTMLElement>('.topbar')
+        const offset = (header?.getBoundingClientRect().height ?? 0) + 14
+        const top = Math.max(0, target.getBoundingClientRect().top + window.scrollY - offset)
+        window.scrollTo({ top, behavior: 'smooth' })
+        window.history.replaceState(null, '', `${import.meta.env.BASE_URL}#${sectionId}`)
+      }))
+    }
+    if (location.pathname === '/') {
+      reveal()
+      return
+    }
+    navigate('/')
+    window.setTimeout(reveal, 0)
+  }
+
   return <>
     {!isPublicCheckoutRoute && <header className="topbar">
       <div className="brand-group"><Link className="brand-lockup" to="/" aria-label="VeriPago inicio"><img src={brand} alt="VeriPago" /></Link><span className="topbar-version">{webBuildLabel}</span></div>
       {!user && <nav className={menuOpen ? 'nav-links open' : 'nav-links'}>
-        <a href="#como-funciona" onClick={() => setMenuOpen(false)}>Cómo funciona</a>
-        <a href="#beneficios" onClick={() => setMenuOpen(false)}>Beneficios</a>
+        <a href={`${import.meta.env.BASE_URL}#como-funciona`} onClick={(event) => goToLandingSection(event, 'como-funciona')}>Cómo funciona</a>
+        <a href={`${import.meta.env.BASE_URL}#beneficios`} onClick={(event) => goToLandingSection(event, 'beneficios')}>Beneficios</a>
       </nav>}
       <div className="top-actions">
         <button className="icon-button info-link" title="Acerca de VeriPago" aria-label="Acerca de VeriPago" onClick={() => navigate('/acerca-de')}><Info size={17} /></button>
