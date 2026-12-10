@@ -7,6 +7,7 @@ import { httpsCallable } from 'firebase/functions'
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 import { auth, db, functions, googleProvider, storage } from './firebase'
 import type { OrderRecord, PaymentLink, PaymentProvider, PaymentMethod, Role, UserProfile } from './types'
+import { normalizeEditableProfile, validateEditableProfile, type EditableProfile } from './profileEditing'
 import { userProfileFromData } from './userProfile'
 
 function requireServices() {
@@ -62,6 +63,15 @@ export async function getProfile(uid: string) {
   const { db } = requireServices()
   const snap = await getDoc(doc(db, 'users', uid))
   return userProfileFromData(snap.exists() ? snap.data() : undefined)
+}
+
+export async function updateOwnProfile(uid: string, profile: EditableProfile): Promise<EditableProfile> {
+  const { db } = requireServices()
+  const normalized = normalizeEditableProfile(profile)
+  const validationError = validateEditableProfile(normalized)
+  if (validationError) throw new Error(validationError)
+  await updateDoc(doc(db, 'users', uid), normalized)
+  return normalized
 }
 
 export function watchUserProfile(uid: string, onChange: (profile: UserProfile | null, fromCache: boolean) => void, onError: (error: Error) => void) {

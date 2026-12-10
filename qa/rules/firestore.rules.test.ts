@@ -106,6 +106,30 @@ describe('Firestore security rules', () => {
     await assertFails(updateDoc(doc(admin, 'users', 'merchant-role-2'), { role: 'ADMINISTRADOR' }))
   })
 
+  it('allows authenticated users to edit only their own visible profile fields', async () => {
+    await seedUser('admin-profile-1', 'ADMINISTRADOR')
+    await seedUser('merchant-profile-1', 'COMERCIANTE')
+    await seedUser('merchant-profile-2', 'COMERCIANTE')
+    const admin = googleUser('admin-profile-1')
+    const merchant = googleUser('merchant-profile-1')
+
+    await assertSucceeds(updateDoc(doc(admin, 'users', 'admin-profile-1'), {
+      displayName: 'Administrador VeriPago',
+      photoUrl: 'https://example.test/admin.png',
+    }))
+    await assertSucceeds(updateDoc(doc(merchant, 'users', 'merchant-profile-1'), {
+      displayName: 'Comercio VeriPago',
+      photoUrl: '',
+    }))
+    await assertFails(updateDoc(doc(merchant, 'users', 'merchant-profile-1'), {
+      displayName: 'Comercio VeriPago',
+      role: 'ADMINISTRADOR',
+    }))
+    await assertFails(updateDoc(doc(merchant, 'users', 'merchant-profile-2'), {
+      displayName: 'Perfil ajeno',
+    }))
+  })
+
   it('allows merchants to create their own pending orders only', async () => {
     await seedUser('merchant-1', 'COMERCIANTE')
     const db = googleUser('merchant-1')

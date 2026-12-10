@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { ShieldCheck, Volume2 } from 'lucide-react'
 import brand from '../assets/veripago-brand.webp'
+import AccountProfileEditor from './AccountProfileEditor'
 import type { UserProfile } from './lib/types'
 
 const voiceTestText = 'VeriPago. Esta es una prueba de voz. El pago de cincuenta mil pesos fue verificado. Esta simulación no corresponde a un pago real.'
 
-export default function AdminProfilePanel({ user }: { user: UserProfile }) {
+export default function AdminProfilePanel({ user, onUserChange }: { user: UserProfile; onUserChange: (user: UserProfile) => void }) {
   const [voiceStatus, setVoiceStatus] = useState('')
   useEffect(() => () => window.speechSynthesis?.cancel(), [])
 
@@ -31,6 +32,7 @@ export default function AdminProfilePanel({ user }: { user: UserProfile }) {
         <div><span className="eyebrow">PERFIL ADMINISTRADOR</span><h2>{user.displayName}</h2><p>{user.email}</p><small>Cuenta de Google · Administrador</small></div>
         <ShieldCheck className="admin-profile-verified" size={21} aria-label="Cuenta administradora" />
       </div>
+      <AccountProfileEditor user={user} onUserChange={onUserChange} />
     </section>
     <section className="panel admin-profile-card admin-voice-card">
       <div className="panel-heading"><span className="panel-heading-icon violet"><Volume2 size={20} /></span><div><h2>Prueba de texto a voz</h2><p>Escucha el aviso que VeriPago leería al detectar un pago.</p></div></div>

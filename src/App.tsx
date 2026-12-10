@@ -174,11 +174,11 @@ export default function App() {
       <Routes>
         <Route path="/" element={user ? <Navigate to={homeForRole(user.role)} replace /> : <Landing onLogin={startLogin} />} />
         <Route path="/comercio/*" element={user?.role === 'COMERCIANTE'
-          ? <MerchantDashboard user={user} />
+          ? <MerchantDashboard user={user} onUserChange={setUser} />
           : user?.role === 'ADMINISTRADOR' ? <Navigate to="/admin" replace /> : <AccessGate user={user} openLogin={startLogin} />} />
         <Route path="/mi-cuenta/*" element={<Navigate to="/" replace />} />
         <Route path="/admin/*" element={user?.role === 'ADMINISTRADOR'
-          ? <AdminDashboard user={user} onSelfRoleChange={(role) => { const updatedUser = { ...user, role }; setUser(updatedUser); navigate(homeForRole(role), { replace: true }) }} />
+          ? <AdminDashboard user={user} onUserChange={setUser} onSelfRoleChange={(role) => { const updatedUser = { ...user, role }; setUser(updatedUser); navigate(homeForRole(role), { replace: true }) }} />
           : user?.role === 'COMERCIANTE' ? <Navigate to="/comercio" replace /> : <AccessGate user={user} openLogin={startLogin} />} />
         <Route path="/acerca-de" element={<AboutPage />} />
         <Route path="/:slug" element={<PublicCheckout />} />
@@ -331,7 +331,7 @@ function PublicCheckout() {
     </div>
   </main>
 }
-function MerchantDashboard({ user }: { user: UserProfile }) {
+function MerchantDashboard({ user, onUserChange }: { user: UserProfile; onUserChange: (user: UserProfile) => void }) {
   const [tab, setTab] = useState<'cobrar' | 'pedidos' | 'links' | 'productos' | 'perfil' | 'about'>('cobrar')
   const [orders, setOrders] = useState<OrderRecord[]>([])
   const [links, setLinks] = useState<PaymentLink[]>([])
@@ -517,7 +517,7 @@ function MerchantDashboard({ user }: { user: UserProfile }) {
     </section><section className="panel insight-panel"><div className="panel-heading"><span className="panel-heading-icon violet"><Bell size={20} /></span><div><h2>Así funciona tu cobro</h2><p>VeriPago acompaña cada paso.</p></div></div><div className="timeline"><div className="timeline-step done"><span><Check size={14} /></span><div><b>Armas el pedido</b><small>Agrega productos, cantidad y valor.</small></div></div><div className="timeline-step done"><span><QrCode size={14} /></span><div><b>El cliente transfiere</b><small>Escanea tu QR y paga directo a tu cuenta.</small></div></div><div className="timeline-step"><span><Bell size={14} /></span><div><b>VeriPago te avisa</b><small>Android verifica la notificación; la página actualiza y puede leer el cambio si el navegador lo permite.</small></div></div><div className="timeline-step"><span><Truck size={14} /></span><div><b>Entregas con confianza</b><small>Marca cada producto y cierra el pedido cuando termines.</small></div></div></div><div className="device-state"><span className="device-symbol"><Smartphone size={20} /></span><span><b>Lectura de pagos</b><small>La captura de avisos del banco requiere permiso en Android.</small></span><span className="device-offline"><i /> Solo Android</span></div><div className="qr-tip"><ShieldCheck size={18} /><span>El navegador no puede interceptar avisos de otras apps; aquí llegan los estados que Android sincroniza. Nunca pedimos claves bancarias.</span></div></section></div>}
     {tab === 'pedidos' && <OrderTable orders={filteredOrders} filter={filter} setFilter={setFilter} markItemDelivered={markItemDelivered} deliveryWorking={deliveryWorking} markDelivered={markDelivered} onRemoveOrder={removePendingOrder} exportEnabled />}
     {tab === 'productos' && <div className="catalog-workspace"><MerchantCatalogPanel user={user} products={products} onProductsChanged={setProducts} /><MerchantAdjustmentsPanel value={adjustments} onChange={setAdjustments} /></div>}
-    {tab === 'perfil' && <MerchantProfilePanel user={user} value={merchantSettings} onChange={(settings) => {
+    {tab === 'perfil' && <MerchantProfilePanel user={user} onUserChange={onUserChange} value={merchantSettings} onChange={(settings) => {
       setMerchantSettings(settings)
       setWalletDrafts((drafts) => {
         const next = { ...drafts }
@@ -586,7 +586,7 @@ function QrPaymentModal({ value, onClose }: { value: { url: string; code: string
   return <div className="modal-backdrop" onClick={onClose}><div className="qr-modal" onClick={(e) => e.stopPropagation()}><button className="modal-close" onClick={onClose}><X size={19} /></button><div className="eyebrow">COBRO EN MOSTRADOR</div><h2>Escanea y paga</h2><p>Pedido <b>{value.code}</b></p><div className="qr-modal-code">{value.url ? <img src={value.url} alt={`QR de ${walletProviders.find((item) => item.id === value.paymentProvider)?.label ?? 'pago'}`} /> : <div><QrCode size={80} /><small>Configura un QR bancario en VeriPago Web</small></div>}</div><div className="wallet-modal-method"><PaymentProviderLogo provider={value.paymentProvider} className="wallet-choice-logo" /><b>{walletProviders.find((item) => item.id === value.paymentProvider)?.label}</b>{value.paymentKeyLabel && <span>{value.paymentKeyLabel}</span>}</div><div className="qr-modal-total"><span>Total exacto</span><b>{formatCOP(value.total)}</b></div><div className="waiting-banner"><span className="spinner" /> Esperando confirmación del pago</div><button className="button button-outline button-full" onClick={onClose}>Listo</button></div></div>
 }
 
-function AdminDashboard({ user, onSelfRoleChange }: { user: UserProfile; onSelfRoleChange: (role: Role) => void }) {
+function AdminDashboard({ user, onUserChange, onSelfRoleChange }: { user: UserProfile; onUserChange: (user: UserProfile) => void; onSelfRoleChange: (role: Role) => void }) {
   const [tab, setTab] = useState<'overview' | 'rules' | 'users' | 'platform' | 'profile' | 'about'>('overview')
   const [orders, setOrders] = useState<OrderRecord[]>([])
   const [rules, setRules] = useState<Array<Record<string, unknown>>>([])
@@ -795,7 +795,7 @@ function AdminDashboard({ user, onSelfRoleChange }: { user: UserProfile; onSelfR
     </section>}
     {tab === 'users' && <section className="panel"><div className="panel-heading"><span className="panel-heading-icon"><Store size={20} /></span><div><h2>Perfiles registrados</h2><p>Asigna el rol correcto para cada cuenta.</p></div></div><div className="user-list">{users.map((profile) => <div className="admin-user-row" key={profile.uid}><img src={profile.photoUrl || brand} alt="" /><span><b>{profile.displayName}</b><small>{profile.email}</small></span><select value={profile.role} onChange={(e) => void changeRole(profile.uid, e.target.value as Role)} disabled={savingRoleUid === profile.uid} aria-label={`Rol de ${profile.displayName}`}><option value="COMERCIANTE">Comerciante</option><option value="ADMINISTRADOR">Administrador</option></select></div>)}</div></section>}
     {tab === 'platform' && <section className="panel platform-panel"><div className="panel-heading"><span className="panel-heading-icon"><Smartphone size={20} /></span><div><h2>Publicar app Android</h2><p>Actualiza el APK que se ofrece para descarga.</p></div></div><div className="form-row"><label className="field-label">Versión Android<input value={mobileVersionName} readOnly /></label><label className="field-label">Archivo APK<input type="file" accept=".apk,application/vnd.android.package-archive" onChange={(e) => setApkFile(e.target.files?.[0] ?? null)} /></label></div><p className="helper-line">{webBuildLabel}</p><button className="button button-primary" onClick={publishApk} disabled={saving || !apkFile}><ArrowDownToLine size={16} /> {saving ? 'Publicando…' : 'Publicar versión'}</button><p className="helper-line"><ShieldCheck size={14} /> El APK estará disponible públicamente desde Storage.</p></section>}
-    {tab === 'profile' && <AdminProfilePanel user={user} />}
+    {tab === 'profile' && <AdminProfilePanel user={user} onUserChange={onUserChange} />}
     {tab === 'about' && <AboutPanel />}
   </DashboardShell>
 }
