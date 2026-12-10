@@ -60,7 +60,7 @@ export default function MerchantProfilePanel({ user, value, onChange }: { user: 
     </section>
     <section className="panel merchant-profile-card">
       <div className="panel-heading"><span className="panel-heading-icon"><span className="wa-mark">◉</span></span><div><h2>WhatsApp del comercio</h2><p>Este número se comparte con tus clientes como contacto.</p></div></div>
-      <div className="profile-phone-row"><label className="field-label">Número del comercio<input inputMode="numeric" value={phone} onChange={(event) => setPhone(formatMerchantWhatsapp(event.target.value))} placeholder="3000000000" /></label><button className="button button-primary" disabled={savingPhone || phone === formatMerchantWhatsapp(value.whatsappNumber)} onClick={savePhone}>{savingPhone ? 'Guardando…' : 'Guardar'}</button></div>
+      <div className="profile-phone-row"><label className="field-label">Número del comercio<input inputMode="numeric" autoComplete="tel-national" pattern="[0-9]{10}" value={phone} onChange={(event) => setPhone(formatMerchantWhatsapp(event.target.value))} placeholder="3000000000" /></label><button className="button button-primary" disabled={savingPhone || phone === formatMerchantWhatsapp(value.whatsappNumber)} onClick={savePhone}>{savingPhone ? 'Guardando…' : 'Guardar'}</button></div>
     </section>
     <section className="panel merchant-profile-card merchant-qrs-card">
       <div className="panel-heading"><span className="panel-heading-icon"><Check size={19} /></span><div><h2>Códigos QR</h2><p>Elige un solo QR principal para recaudos.</p></div></div>
