@@ -3,7 +3,7 @@ import appVersion from '../../app-version.json'
 const buildLabels = appVersion.buildLabels
 const buildLabelCycleStartIndex = appVersion.buildLabelCycleStartIndex
 
-export const mobileVersionName = `${appVersion.displayVersion}.0-alpha.${appVersion.buildNumber}`
+export const mobileVersionName = appVersion.displayVersion
 
 export function getBuildLabel(buildNumber: number): string {
   const buildIndex = Math.max(1, Math.trunc(buildNumber)) - 1
@@ -16,4 +16,4 @@ export function getBuildLabel(buildNumber: number): string {
   return cycle === 1 ? label : `${label}-${cycle}`
 }
 
-export const webBuildLabel = `Ver ${appVersion.displayVersion} build ${getBuildLabel(appVersion.buildNumber)}`
+export const webBuildLabel = `Ver ${appVersion.displayVersion}`

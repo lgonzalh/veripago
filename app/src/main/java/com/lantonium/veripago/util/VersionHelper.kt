@@ -6,7 +6,7 @@ object VersionHelper {
     private val buildLabels = BuildConfig.BUILD_LABELS.split('|')
 
     fun getGreekVersionString(): String {
-        return "Ver ${BuildConfig.DISPLAY_VERSION} build ${getBuildLabel(BuildConfig.VERSION_CODE)}"
+        return "Ver ${BuildConfig.DISPLAY_VERSION}"
     }
 
     internal fun getBuildLabel(versionCode: Int): String {
