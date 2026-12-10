@@ -557,7 +557,17 @@ fun VeriPagoApp(activity: Activity) {
                         val selected = currentRoute == route
                         NavigationBarItem(
                             selected = selected,
-                            onClick = { nav.navigate(route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } },
+                            onClick = {
+                                nav.navigate(route) {
+                                    val isStartDestination = route == nav.graph.findStartDestination().route
+                                    popUpTo(nav.graph.findStartDestination().id) {
+                                        inclusive = isStartDestination
+                                        saveState = !isStartDestination
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = !isStartDestination
+                                }
+                            },
                             icon = {
                                 val icon = when (route) {
                                     "pedidos" -> Icons.Default.CheckCircle
