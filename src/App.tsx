@@ -194,7 +194,7 @@ function homeForRole(role: Role) {
 }
 
 function AboutPage() {
-  return <main className="about-page"><AboutPanel /></main>
+  return <AboutPanel />
 }
 
 function Landing({ onLogin }: { onLogin: () => void }) {
