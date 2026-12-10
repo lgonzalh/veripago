@@ -4,7 +4,7 @@ test('landing page loads from the VeriPago subpath', async ({ page }) => {
   await page.goto('./')
 
   await expect(page).toHaveTitle(/VeriPago/)
-  await expect(page.locator('.topbar-version')).toHaveText('Ver 1.0 build Vulcan')
+  await expect(page.locator('.topbar-version')).toHaveText('Ver 1.0 build Vesta')
   await expect(page.locator('.topbar .brand-group .topbar-version')).toBeVisible()
   await expect(page.getByRole('heading', { name: /El pago llega\.\s*VeriPago lo confirma en voz alta\./ })).toBeVisible()
   await expect(page.getByRole('img', { name: 'DaviPlata' })).toBeVisible()
