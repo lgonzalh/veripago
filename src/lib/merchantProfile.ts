@@ -31,9 +31,8 @@ export function normalizeMerchantWhatsapp(raw: string): string | null {
 
 export function formatMerchantWhatsapp(raw: string): string {
   const normalized = normalizeMerchantWhatsapp(raw)
-  if (!normalized) return raw
-  const digits = normalized.slice(3)
-  return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 8)} ${digits.slice(8, 10)}`
+  if (normalized) return normalized.slice(3)
+  return raw.replace(/\D/g, '').slice(0, 10)
 }
 
 export async function getMerchantProfileSettings(uid: string): Promise<MerchantProfileSettings> {
@@ -69,7 +68,7 @@ export async function getMerchantProfileSettings(uid: string): Promise<MerchantP
 export async function saveMerchantWhatsapp(uid: string, raw: string) {
   if (!db) throw new Error('No se pudo guardar el WhatsApp del comercio.')
   const number = normalizeMerchantWhatsapp(raw)
-  if (!number) throw new Error('Escribe un celular colombiano de 10 dígitos, por ejemplo 300 000 00 00.')
+  if (!number) throw new Error('Escribe un celular colombiano de 10 dígitos, por ejemplo 3000000000.')
   await setDoc(doc(db, 'users', uid, 'settings', 'contact'), { whatsappNumber: number, updatedAt: serverTimestamp() })
   return number
 }

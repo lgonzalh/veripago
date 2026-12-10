@@ -12,8 +12,10 @@ describe('merchant WhatsApp number', () => {
     expect(normalizeMerchantWhatsapp('601 234 5678')).toBeNull()
   })
 
-  it('formats a valid number for display and leaves an incomplete draft untouched', () => {
-    expect(formatMerchantWhatsapp('+573246864991')).toBe('324 686 49 91')
-    expect(formatMerchantWhatsapp('300 000 00')).toBe('300 000 00')
+  it('formats numbers without visual separators', () => {
+    expect(formatMerchantWhatsapp('+573246864991')).toBe('3246864991')
+    expect(formatMerchantWhatsapp('320 918 50 11')).toBe('3209185011')
+    expect(formatMerchantWhatsapp('300 000 00')).toBe('30000000')
+    expect(formatMerchantWhatsapp('3000000000')).not.toContain(' ')
   })
 })
