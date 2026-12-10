@@ -89,3 +89,16 @@ export interface OrderRecord {
   serverUpdatedAt?: { toDate: () => Date } | Date
   createdAt?: { toDate: () => Date } | Date
 }
+
+export interface PaymentNotificationRecord {
+  id: string
+  merchantId: string
+  deviceId?: string
+  idempotencyHash: string
+  sourcePackage: string
+  rawTextMasked: string
+  extractedAmount: number | null
+  extractedSender: string
+  status: 'MATCHED' | 'UNMATCHED' | 'NEEDS_REVIEW' | string
+  receivedAt: number
+}

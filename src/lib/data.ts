@@ -6,7 +6,7 @@ import {
 import { httpsCallable } from 'firebase/functions'
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 import { auth, db, functions, googleProvider, storage } from './firebase'
-import type { OrderRecord, PaymentLink, PaymentProvider, PaymentMethod, Role, UserProfile } from './types'
+import type { OrderRecord, PaymentLink, PaymentProvider, PaymentMethod, PaymentNotificationRecord, Role, UserProfile } from './types'
 import { normalizeEditableProfile, validateEditableProfile, type EditableProfile } from './profileEditing'
 import { userProfileFromData } from './userProfile'
 
@@ -149,6 +149,24 @@ export function watchOrders(uid: string, role: Role, onChange: (orders: OrderRec
       .map((item) => ({ ...item.data(), id: item.id }) as OrderRecord)
     onChange(orders, snapshot.metadata.fromCache)
   }, (reason) => onError(reason))
+}
+
+export function watchPaymentNotifications(
+  merchantId: string,
+  onChange: (notifications: PaymentNotificationRecord[]) => void,
+  onError: (error: Error) => void,
+) {
+  const { db } = requireServices()
+  return onSnapshot(
+    query(collection(db, 'payment_notifications'), where('merchantId', '==', merchantId)),
+    (snapshot) => {
+      const notifications = snapshot.docs
+        .map((item) => ({ ...item.data(), id: item.id } as PaymentNotificationRecord))
+        .sort((left, right) => Number(right.receivedAt ?? 0) - Number(left.receivedAt ?? 0))
+      onChange(notifications)
+    },
+    (reason) => onError(reason),
+  )
 }
 
 export function watchAllOrders(onChange: (orders: OrderRecord[]) => void, onError: (error: Error) => void) {

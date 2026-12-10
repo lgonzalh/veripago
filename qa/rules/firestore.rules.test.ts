@@ -25,6 +25,7 @@ import {
   setDoc,
   updateDoc,
   Timestamp,
+  where,
   writeBatch,
 } from 'firebase/firestore'
 import { getBytes, ref, uploadBytes } from 'firebase/storage'
@@ -189,6 +190,36 @@ describe('Firestore security rules', () => {
       whatsappNumber: '+573001234567',
       updatedAt: serverTimestamp(),
     }))
+  })
+
+  it('lets a merchant listen only to its own synchronized payment notifications', async () => {
+    await seedUser('merchant-listen-1', 'COMERCIANTE')
+    await seedUser('merchant-listen-2', 'COMERCIANTE')
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore()
+      await setDoc(doc(db, 'payment_notifications', 'own-notification'), {
+        merchantId: 'merchant-listen-1',
+        sourcePackage: 'com.nequi.MobileApp',
+        extractedAmount: 1_000,
+      })
+      await setDoc(doc(db, 'payment_notifications', 'private-notification'), {
+        merchantId: 'merchant-listen-2',
+        sourcePackage: 'com.davivienda.daviplataapp',
+        extractedAmount: null,
+      })
+    })
+    const merchant = googleUser('merchant-listen-1')
+    const ownNotifications = query(
+      collection(merchant, 'payment_notifications'),
+      where('merchantId', '==', 'merchant-listen-1'),
+    )
+    const snapshot = await assertSucceeds(getDocs(ownNotifications))
+    expect(snapshot.docs.map((item) => item.id)).toEqual(['own-notification'])
+    await assertFails(getDoc(doc(merchant, 'payment_notifications', 'private-notification')))
+    await assertFails(getDocs(query(
+      collection(merchant, 'payment_notifications'),
+      where('merchantId', '==', 'merchant-listen-2'),
+    )))
   })
 
   it('stores the default collection QR only in the owning merchant settings', async () => {
