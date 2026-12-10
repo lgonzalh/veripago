@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calculateExpression, calculateMerchantTotal, calculateOrderTotal, calculateProductPricing, formatCOP } from './money'
+import { calculateExpression, calculateMerchantBreakdown, calculateMerchantTotal, calculateOrderTotal, calculateProductPricing, formatCOP } from './money'
 import { normalizeCopAmount, parseNotification } from './bankParser'
 
 describe('order calculator', () => {
@@ -43,6 +43,30 @@ describe('merchant catalog pricing', () => {
 })
 
 describe('merchant adjustments', () => {
+  it('shows product subtotals and the order adjustment separately in the merchant view', () => {
+    expect(calculateMerchantBreakdown([{ id: 'bunuelos', name: 'Buñuelitos', unitPrice: 3000, qty: 1 }], {
+      perProduct: { enabled: false, mode: 'FIXED', value: 0 },
+      perOrder: { enabled: true, mode: 'FIXED', value: 500 },
+    })).toEqual({
+      items: [{ id: 'bunuelos', name: 'Buñuelitos', qty: 1, unitPrice: 3000, lineTotal: 3000 }],
+      subtotal: 3000,
+      orderAdjustment: 500,
+      total: 3500,
+    })
+  })
+
+  it('applies per-product adjustments to each displayed unit and keeps order adjustment consistent', () => {
+    expect(calculateMerchantBreakdown([{ id: 'vaso', name: 'Vaso', unitPrice: 500, qty: 2 }], {
+      perProduct: { enabled: true, mode: 'FIXED', value: 100 },
+      perOrder: { enabled: true, mode: 'FIXED', value: 500 },
+    })).toEqual({
+      items: [{ id: 'vaso', name: 'Vaso', qty: 2, unitPrice: 600, lineTotal: 1200 }],
+      subtotal: 1200,
+      orderAdjustment: 500,
+      total: 1700,
+    })
+  })
+
   it('applies a fixed per-product adjustment and percentage per-order adjustment', () => {
     expect(calculateMerchantTotal([{ unitPrice: 1000, qty: 2 }, { unitPrice: 500, qty: 1 }], {
       perProduct: { enabled: true, mode: 'FIXED', value: 100 },

@@ -20,6 +20,6 @@ export default defineConfig({
     command: 'pnpm build && pnpm preview --host 127.0.0.1 --port 4174',
     url: 'http://127.0.0.1:4174/VeriPago/',
     reuseExistingServer: !process.env.CI,
-    timeout: 30_000,
+    timeout: 120_000,
   },
 })

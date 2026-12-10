@@ -3,6 +3,7 @@ import { initializeApp } from 'firebase-admin/app'
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore'
 import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https'
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore'
+import { getOrderRemovalDenial } from './orderRemovalPolicy'
 
 initializeApp()
 const db = getFirestore()
@@ -222,6 +223,10 @@ export const createPaymentLink = onCall({ region, enforceAppCheck: false }, asyn
   }
   const products = validateProducts((data.schemaJson as Record<string, unknown> | undefined)?.products)
   const paymentMethods = normalizePaymentMethods(data.paymentMethods, data)
+  const defaultMode = data.defaultMode as 'IN_SITU_QR' | 'WHATSAPP_LINK'
+  const requestedProvider = typeof data.paymentProvider === 'string' ? data.paymentProvider : ''
+  const selectedMethod = paymentMethods.find((method) => method.provider === requestedProvider) ?? paymentMethods[0]
+  const orderedPaymentMethods = [selectedMethod, ...paymentMethods.filter((method) => method.provider !== selectedMethod.provider)]
   const [contact, adjustments] = await Promise.all([
     db.doc(`users/${auth.uid}/settings/contact`).get(),
     loadMerchantAdjustments(auth.uid),
@@ -230,9 +235,26 @@ export const createPaymentLink = onCall({ region, enforceAppCheck: false }, asyn
   if (merchantWhatsapp && !/^\+[1-9]\d{7,14}$/.test(merchantWhatsapp)) {
     fail('failed-precondition', 'Actualiza el WhatsApp del comercio en tu perfil antes de crear el enlace.')
   }
+  const customerPhone = typeof data.customerPhone === 'string' ? data.customerPhone.trim().slice(0, 40) : ''
+  if (defaultMode === 'WHATSAPP_LINK' && !/^\+57[3]\d{9}$/.test(customerPhone)) {
+    fail('invalid-argument', 'Ingresa un WhatsApp de cliente colombiano válido antes de compartir el enlace.')
+  }
   const linkRef = db.collection('payment_links').doc()
   const slugRef = db.doc(`slug_reservations/${slug}`)
   const publicLinkRef = db.doc(`public_payment_links/${slug}`)
+  const orderRef = defaultMode === 'WHATSAPP_LINK' ? db.collection('orders').doc() : null
+  const sessionRef = defaultMode === 'WHATSAPP_LINK' ? db.collection('checkout_sessions').doc() : null
+  const orderCode = orderRef ? `VP-${orderRef.id.slice(-5).toUpperCase()}` : ''
+  const orderItems = defaultMode === 'WHATSAPP_LINK' ? products.map((product) => {
+    const qty = product.defaultQty ?? 1
+    const unitPrice = product.unitPrice + calculateAdjustmentAmount(product.unitPrice, adjustments.perProduct)
+    return { name: product.name, qty, unitPrice, subtotal: qty * unitPrice }
+  }) : []
+  const subtotal = orderItems.reduce((sum, item) => sum + item.subtotal, 0)
+  const totalAmount = subtotal + calculateAdjustmentAmount(subtotal, adjustments.perOrder)
+  if (defaultMode === 'WHATSAPP_LINK' && (!Number.isSafeInteger(totalAmount) || totalAmount <= 0)) {
+    fail('invalid-argument', 'El total del pedido no es válido.')
+  }
   const quota = Number((await db.doc(`users/${auth.uid}`).get()).get('quotaMaxLinks') ?? 10)
   await db.runTransaction(async (transaction) => {
     const [reservation, ownedLinks] = await Promise.all([
@@ -245,11 +267,12 @@ export const createPaymentLink = onCall({ region, enforceAppCheck: false }, asyn
       merchantId: auth.uid,
       slug,
       title,
-      defaultMode: data.defaultMode,
-      schemaJson: { products, captureCustomerInfo: Boolean((data.schemaJson as Record<string, unknown> | undefined)?.captureCustomerInfo) },
-      ...paymentMethodFields(paymentMethods),
+      defaultMode,
+      schemaJson: { products, captureCustomerInfo: false },
+      ...paymentMethodFields(orderedPaymentMethods),
       adjustments,
       ...(merchantWhatsapp ? { merchantWhatsapp } : {}),
+      ...(sessionRef && orderRef ? { checkoutSessionId: sessionRef.id, orderCode } : {}),
       reconciliationWindowMinutes: 20,
       isActive: true,
       createdAt: FieldValue.serverTimestamp(),
@@ -257,8 +280,43 @@ export const createPaymentLink = onCall({ region, enforceAppCheck: false }, asyn
     transaction.create(slugRef, { linkId: linkRef.id, merchantId: auth.uid, createdAt: FieldValue.serverTimestamp() })
     transaction.create(linkRef, linkData)
     transaction.create(publicLinkRef, { ...linkData, linkId: linkRef.id })
+    if (orderRef && sessionRef) {
+      const now = Timestamp.now()
+      transaction.create(orderRef, {
+        linkId: linkRef.id,
+        merchantId: auth.uid,
+        orderCode,
+        customerUid: null,
+        customerName: 'Cliente por WhatsApp',
+        customerPhone,
+        senderAccountName: null,
+        items: orderItems,
+        totalAmount,
+        checkoutChannel: 'WHATSAPP_LINK',
+        paymentProvider: selectedMethod.provider,
+        paymentStatus: 'PENDING',
+        deliveryStatus: 'PENDING_DELIVERY',
+        isDeleted: false,
+        checkoutSessionId: sessionRef.id,
+        deliveredItemIndexes: [],
+        matchedNotificationId: null,
+        createdAt: now,
+        localUpdatedAt: now,
+        serverUpdatedAt: FieldValue.serverTimestamp(),
+      })
+      transaction.create(sessionRef, {
+        orderId: orderRef.id,
+        totalAmount,
+        paymentStatus: 'PENDING',
+        deliveryStatus: 'PENDING_DELIVERY',
+        isDeleted: false,
+        paymentProvider: selectedMethod.provider,
+        updatedAt: FieldValue.serverTimestamp(),
+        expiresAt: Timestamp.fromMillis(Date.now() + 48 * 60 * 60 * 1000),
+      })
+    }
   })
-  return { id: linkRef.id, slug }
+  return { id: linkRef.id, slug, ...(sessionRef ? { checkoutSessionId: sessionRef.id, orderCode } : {}) }
 })
 
 export const updatePaymentLink = onCall({ region, enforceAppCheck: false }, async (request) => {
@@ -400,6 +458,8 @@ export const createCheckoutOrder = onCall({ region, enforceAppCheck: false }, as
       paymentProvider: selectedMethod.provider,
       paymentStatus: 'PENDING',
       deliveryStatus: 'PENDING_DELIVERY',
+      isDeleted: false,
+      checkoutSessionId: sessionRef.id,
       deliveredItemIndexes: [],
       matchedNotificationId: null,
       createdAt: now,
@@ -411,12 +471,72 @@ export const createCheckoutOrder = onCall({ region, enforceAppCheck: false }, as
       totalAmount,
       paymentStatus: 'PENDING',
       deliveryStatus: 'PENDING_DELIVERY',
+      isDeleted: false,
       paymentProvider: selectedMethod.provider,
       updatedAt: FieldValue.serverTimestamp(),
       expiresAt: Timestamp.fromMillis(Date.now() + 48 * 60 * 60 * 1000),
     })
   })
   return { orderId: orderRef.id, sessionId: sessionRef.id, orderCode, totalAmount, paymentProvider: selectedMethod.provider }
+})
+
+export const removeOrder = onCall({ region, enforceAppCheck: false }, async (request) => {
+  const auth = requireGoogle(request)
+  const payload = request.data as Record<string, unknown>
+  const orderId = typeof payload.orderId === 'string' ? payload.orderId.trim() : ''
+  if (!orderId || orderId.length > 150 || orderId.includes('/')) fail('invalid-argument', 'No se encontró el pedido que quieres retirar.')
+
+  const orderRef = db.doc(`orders/${orderId}`)
+  const profileRef = db.doc(`users/${auth.uid}`)
+  const orderSnapshot = await orderRef.get()
+  if (!orderSnapshot.exists) fail('not-found', 'El pedido ya no está disponible.')
+
+  const linkedSessionId = typeof orderSnapshot.get('checkoutSessionId') === 'string'
+    ? orderSnapshot.get('checkoutSessionId') as string
+    : null
+  const legacySessions = linkedSessionId
+    ? null
+    : await db.collection('checkout_sessions').where('orderId', '==', orderId).limit(1).get()
+  const sessionRef = linkedSessionId
+    ? db.doc(`checkout_sessions/${linkedSessionId}`)
+    : legacySessions?.docs[0]?.ref ?? null
+
+  await db.runTransaction(async (transaction) => {
+    const [profile, order, session] = await Promise.all([
+      transaction.get(profileRef),
+      transaction.get(orderRef),
+      sessionRef ? transaction.get(sessionRef) : Promise.resolve(null),
+    ])
+    if (!profile.exists || profile.get('isActive') !== true) fail('permission-denied', 'Tu perfil no tiene permiso para retirar pedidos.')
+    const role = profile.get('role')
+    if (!order.exists) fail('not-found', 'El pedido ya no está disponible.')
+    const denial = getOrderRemovalDenial(
+      typeof role === 'string' ? role : '',
+      auth.uid,
+      String(order.get('merchantId') ?? ''),
+      String(order.get('paymentStatus') ?? ''),
+    )
+    if (denial === 'INVALID_ROLE') fail('permission-denied', 'Tu perfil no tiene permiso para retirar pedidos.')
+    if (denial === 'NOT_OWNER') fail('permission-denied', 'Solo puedes retirar pedidos de tu comercio.')
+    if (denial === 'NOT_PENDING') fail('failed-precondition', 'El comercio solo puede retirar pedidos pendientes. Pide ayuda al administrador para otros casos.')
+    if (order.get('isDeleted') === true) return
+
+    const removedAt = FieldValue.serverTimestamp()
+    transaction.update(orderRef, {
+      isDeleted: true,
+      deletedAt: removedAt,
+      deletedBy: auth.uid,
+      deletedByRole: role,
+      localUpdatedAt: Date.now(),
+      serverUpdatedAt: removedAt,
+    })
+    if (session?.exists) transaction.update(session.ref, {
+      isDeleted: true,
+      status: 'CANCELLED',
+      updatedAt: removedAt,
+    })
+  })
+  return { removed: true }
 })
 
 export const mirrorCheckoutStatus = onDocumentUpdated({ document: 'orders/{orderId}', region }, async (event) => {

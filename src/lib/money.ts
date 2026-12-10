@@ -75,12 +75,25 @@ export function calculateProductPricing(enteredPrice: number, vatRate: number, i
   return { priceWithoutVat: enteredPrice, vatAmount, priceWithVat: enteredPrice + vatAmount }
 }
 
+export function calculateMerchantBreakdown(
+  items: Array<{ id?: string; name?: string; unitPrice: number; qty: number }>,
+  adjustments: { perProduct: { enabled: boolean; mode: 'FIXED' | 'PERCENT'; value: number }; perOrder: { enabled: boolean; mode: 'FIXED' | 'PERCENT'; value: number } },
+) {
+  const lines = items.map((item, index) => {
+    const unitPrice = item.unitPrice + adjustmentAmount(item.unitPrice, adjustments.perProduct)
+    const lineTotal = calculateOrderTotal([{ unitPrice, qty: item.qty }])
+    return { id: item.id ?? String(index), name: item.name ?? '', qty: item.qty, unitPrice, lineTotal }
+  })
+  const subtotal = calculateOrderTotal(lines.map(({ unitPrice, qty }) => ({ unitPrice, qty })))
+  const orderAdjustment = adjustmentAmount(subtotal, adjustments.perOrder)
+  return { items: lines, subtotal, orderAdjustment, total: subtotal + orderAdjustment }
+}
+
 export function calculateMerchantTotal(
   items: Array<{ unitPrice: number; qty: number }>,
   adjustments: { perProduct: { enabled: boolean; mode: 'FIXED' | 'PERCENT'; value: number }; perOrder: { enabled: boolean; mode: 'FIXED' | 'PERCENT'; value: number } },
 ) {
-  const subtotal = calculateOrderTotal(items.map(({ unitPrice, qty }) => ({ unitPrice: unitPrice + adjustmentAmount(unitPrice, adjustments.perProduct), qty })))
-  return subtotal + adjustmentAmount(subtotal, adjustments.perOrder)
+  return calculateMerchantBreakdown(items, adjustments).total
 }
 
 function adjustmentAmount(base: number, adjustment: { enabled: boolean; mode: 'FIXED' | 'PERCENT'; value: number }) {
