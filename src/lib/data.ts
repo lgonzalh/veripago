@@ -7,6 +7,7 @@ import { httpsCallable } from 'firebase/functions'
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 import { auth, db, functions, googleProvider, storage } from './firebase'
 import type { OrderRecord, PaymentLink, PaymentProvider, PaymentMethod, Role, UserProfile } from './types'
+import { userProfileFromData } from './userProfile'
 
 function requireServices() {
   if (!auth || !db || !functions || !storage) throw new Error('Firebase no está configurado. Copia .env.example a .env.local y agrega las credenciales del proyecto.')
@@ -60,9 +61,14 @@ export async function signInWithGoogle() {
 export async function getProfile(uid: string) {
   const { db } = requireServices()
   const snap = await getDoc(doc(db, 'users', uid))
-  if (!snap.exists()) return null
-  const profile = snap.data() as UserProfile
-  return profile.role === 'COMERCIANTE' || profile.role === 'ADMINISTRADOR' ? profile : null
+  return userProfileFromData(snap.exists() ? snap.data() : undefined)
+}
+
+export function watchUserProfile(uid: string, onChange: (profile: UserProfile | null, fromCache: boolean) => void, onError: (error: Error) => void) {
+  if (!db) throw new Error('No se pudo sincronizar el perfil con VeriPago.')
+  return onSnapshot(doc(db, 'users', uid), (snapshot) => {
+    onChange(userProfileFromData(snapshot.exists() ? snapshot.data() : undefined), snapshot.metadata.fromCache)
+  }, onError)
 }
 
 export async function getPaymentLinkBySlug(slug: string) {
