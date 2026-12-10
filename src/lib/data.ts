@@ -5,6 +5,7 @@ import {
 } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage'
+import { resolveAndroidRelease } from './apkRelease'
 import { auth, db, functions, googleProvider, storage } from './firebase'
 import type { OrderRecord, PaymentLink, PaymentProvider, PaymentMethod, PaymentNotificationRecord, Role, UserProfile } from './types'
 import { normalizeEditableProfile, validateEditableProfile, type EditableProfile } from './profileEditing'
@@ -238,11 +239,7 @@ export async function getApkUrl() {
 export async function getApkRelease() {
   const { db } = requireServices()
   const release = await getDoc(doc(db, 'platform_settings', 'global'))
-  const publishedUrl = release.get('latestApkUrl') as string | undefined
-  return {
-    url: publishedUrl || '',
-    version: release.get('latestApkVersion') as string || '',
-  }
+  return resolveAndroidRelease(release.get('latestApkUrl'), release.get('latestApkVersion'))
 }
 
 export function watchCheckoutSession(sessionId: string, callback: (value: Record<string, unknown> | null) => void): Unsubscribe {
