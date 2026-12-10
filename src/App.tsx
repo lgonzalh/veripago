@@ -40,6 +40,7 @@ import type { MerchantAdjustments, MerchantProduct, OrderRecord, PaymentLink, Pa
 import { newlyVerifiedOrders } from './lib/paymentAnnouncements'
 import { webBuildLabel } from './lib/version'
 import { roleBadgeClass } from './lib/roleBadge'
+import { roleChangeDisposition } from './lib/adminRoleManagement'
 
 const roleNames: Record<Role, string> = {
   COMERCIANTE: 'Comerciante', ADMINISTRADOR: 'Administrador',
@@ -157,7 +158,7 @@ export default function App() {
           : user?.role === 'ADMINISTRADOR' ? <Navigate to="/admin" replace /> : <AccessGate user={user} openLogin={startLogin} />} />
         <Route path="/mi-cuenta/*" element={<Navigate to="/" replace />} />
         <Route path="/admin/*" element={user?.role === 'ADMINISTRADOR'
-          ? <AdminDashboard user={user} />
+          ? <AdminDashboard user={user} onSelfRoleChange={(role) => { const updatedUser = { ...user, role }; setUser(updatedUser); navigate(homeForRole(role), { replace: true }) }} />
           : user?.role === 'COMERCIANTE' ? <Navigate to="/comercio" replace /> : <AccessGate user={user} openLogin={startLogin} />} />
         <Route path="/:slug" element={user ? <Navigate to={homeForRole(user.role)} replace /> : <PublicCheckout />} />
         <Route path="*" element={<Navigate to="/" replace />} />
@@ -541,7 +542,7 @@ function QrPaymentModal({ value, onClose }: { value: { url: string; code: string
   return <div className="modal-backdrop" onClick={onClose}><div className="qr-modal" onClick={(e) => e.stopPropagation()}><button className="modal-close" onClick={onClose}><X size={19} /></button><div className="eyebrow">COBRO EN MOSTRADOR</div><h2>Escanea y paga</h2><p>Pedido <b>{value.code}</b></p><div className="qr-modal-code">{value.url ? <img src={value.url} alt={`QR de ${walletProviders.find((item) => item.id === value.paymentProvider)?.label ?? 'pago'}`} /> : <div><QrCode size={80} /><small>Configura un QR bancario en VeriPago Web</small></div>}</div><div className="wallet-modal-method"><PaymentProviderLogo provider={value.paymentProvider} className="wallet-choice-logo" /><b>{walletProviders.find((item) => item.id === value.paymentProvider)?.label}</b>{value.paymentKeyLabel && <span>{value.paymentKeyLabel}</span>}</div><div className="qr-modal-total"><span>Total exacto</span><b>{formatCOP(value.total)}</b></div><div className="waiting-banner"><span className="spinner" /> Esperando confirmación del pago</div><button className="button button-outline button-full" onClick={onClose}>Listo</button></div></div>
 }
 
-function AdminDashboard({ user }: { user: UserProfile }) {
+function AdminDashboard({ user, onSelfRoleChange }: { user: UserProfile; onSelfRoleChange: (role: Role) => void }) {
   const [tab, setTab] = useState<'overview' | 'rules' | 'users' | 'platform' | 'profile' | 'about'>('overview')
   const [orders, setOrders] = useState<OrderRecord[]>([])
   const [rules, setRules] = useState<Array<Record<string, unknown>>>([])
@@ -559,6 +560,8 @@ function AdminDashboard({ user }: { user: UserProfile }) {
   const [apkFile, setApkFile] = useState<File | null>(null)
   const [apkVersion, setApkVersion] = useState('1.0.0-alpha.1')
   const [saving, setSaving] = useState(false)
+  const [savingRoleUid, setSavingRoleUid] = useState('')
+  const [roleMessage, setRoleMessage] = useState('')
   const [parsed, setParsed] = useState<{ amount: string; sender: string } | null>(null)
   const refresh = async () => {
     if (!db) return
@@ -664,7 +667,20 @@ function AdminDashboard({ user }: { user: UserProfile }) {
     } catch (e) { setError(errorText(e)) }
   }
   const changeRole = async (uid: string, role: Role) => {
-    try { await updateDoc(doc(db!, 'users', uid), { role }); await refresh() } catch (e) { setError(errorText(e)) }
+    const changingSelf = uid === user.uid
+    if (changingSelf && role === 'COMERCIANTE' && !window.confirm('Al cambiar tu perfil a Comerciante perderás acceso a la consola de administración. Para volver a Administrador, otro administrador deberá cambiar tu perfil. ¿Continuar?')) return
+    setSavingRoleUid(uid); setError(''); setRoleMessage('')
+    try {
+      await updateDoc(doc(db!, 'users', uid), { role })
+      const disposition = roleChangeDisposition(user.uid, uid, role)
+      if (disposition.destination) {
+        onSelfRoleChange(role)
+        return
+      }
+      setRoleMessage('Perfil actualizado.')
+      if (disposition.refreshUsers) await refresh()
+    } catch (e) { setError(errorText(e)) }
+    finally { setSavingRoleUid('') }
   }
   const publishApk = async () => {
     if (!storage || !db || !apkFile) return
@@ -682,7 +698,7 @@ function AdminDashboard({ user }: { user: UserProfile }) {
   const matched = orders.filter((o) => o.paymentStatus.startsWith('VERIFIED'))
   const volume = matched.reduce((sum, item) => sum + item.totalAmount, 0)
   return <DashboardShell user={user} eyebrow="CONSOLA DE PLATAFORMA" title="Todo conectado." subtitle="Monitorea la operación y administra la configuración de VeriPago.">
-    {error && <div className="inline-error">{error}</div>}<div className="dashboard-tabs"><button className={tab === 'overview' ? 'active' : ''} onClick={() => setTab('overview')}><Wallet size={16} /> Resumen</button><button className={tab === 'rules' ? 'active' : ''} onClick={() => setTab('rules')}><ShieldCheck size={16} /> Reglas Regex</button><button className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}><Store size={16} /> Usuarios</button><button className={tab === 'platform' ? 'active' : ''} onClick={() => setTab('platform')}><Smartphone size={16} /> Plataforma</button><button className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}><UserRound size={16} /> Perfil</button><button className={tab === 'about' ? 'active' : ''} onClick={() => setTab('about')}><Info size={16} /> Acerca de</button></div>
+    {error && <div className="inline-error" role="alert">{error}</div>}{roleMessage && <div className="regex-result" role="status">{roleMessage}</div>}<div className="dashboard-tabs"><button className={tab === 'overview' ? 'active' : ''} onClick={() => setTab('overview')}><Wallet size={16} /> Resumen</button><button className={tab === 'rules' ? 'active' : ''} onClick={() => setTab('rules')}><ShieldCheck size={16} /> Reglas Regex</button><button className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}><Store size={16} /> Usuarios</button><button className={tab === 'platform' ? 'active' : ''} onClick={() => setTab('platform')}><Smartphone size={16} /> Plataforma</button><button className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}><UserRound size={16} /> Perfil</button><button className={tab === 'about' ? 'active' : ''} onClick={() => setTab('about')}><Info size={16} /> Acerca de</button></div>
     {tab === 'overview' && <><div className="dashboard-stats"><Stat icon={<Wallet />} label="Volumen verificado" value={formatCOP(volume)} tone="green" /><Stat icon={<BadgeCheck />} label="Pagos conciliados" value={`${matched.length}`} tone="blue" /><Stat icon={<Store />} label="Comercios registrados" value={`${users.filter((u) => u.role === 'COMERCIANTE').length}`} tone="purple" /></div><section className="panel"><div className="panel-heading"><span className="panel-heading-icon"><PackageCheck size={20} /></span><div><h2>Actividad reciente</h2><p>Operación global de VeriPago.</p></div></div><OrderTable orders={orders.slice(0, 20)} filter="" setFilter={() => undefined} /></section></>}
     {tab === 'rules' && <section className="panel admin-rules">
       <div className="panel-heading"><span className="panel-heading-icon violet"><ShieldCheck size={20} /></span><div><h2>Reglas de notificación</h2><p>Configura qué avisos de Nequi o DaviPlata reconoce VeriPago.</p></div></div>
@@ -734,7 +750,7 @@ function AdminDashboard({ user }: { user: UserProfile }) {
       </div>
       <p className="helper-line">La prueba local no valida una notificación real ni confirma pagos.</p>
     </section>}
-    {tab === 'users' && <section className="panel"><div className="panel-heading"><span className="panel-heading-icon"><Store size={20} /></span><div><h2>Perfiles registrados</h2><p>Asigna el rol correcto para cada cuenta.</p></div></div><div className="user-list">{users.map((profile) => <div className="admin-user-row" key={profile.uid}><img src={profile.photoUrl || brand} alt="" /><span><b>{profile.displayName}</b><small>{profile.email}</small></span><select value={profile.role} onChange={(e) => changeRole(profile.uid, e.target.value as Role)} disabled={profile.uid === user.uid}><option value="COMERCIANTE">Comerciante</option><option value="ADMINISTRADOR">Administrador</option></select></div>)}</div></section>}
+    {tab === 'users' && <section className="panel"><div className="panel-heading"><span className="panel-heading-icon"><Store size={20} /></span><div><h2>Perfiles registrados</h2><p>Asigna el rol correcto para cada cuenta.</p></div></div><div className="user-list">{users.map((profile) => <div className="admin-user-row" key={profile.uid}><img src={profile.photoUrl || brand} alt="" /><span><b>{profile.displayName}</b><small>{profile.email}</small></span><select value={profile.role} onChange={(e) => void changeRole(profile.uid, e.target.value as Role)} disabled={savingRoleUid === profile.uid} aria-label={`Rol de ${profile.displayName}`}><option value="COMERCIANTE">Comerciante</option><option value="ADMINISTRADOR">Administrador</option></select></div>)}</div></section>}
     {tab === 'platform' && <section className="panel platform-panel"><div className="panel-heading"><span className="panel-heading-icon"><Smartphone size={20} /></span><div><h2>Publicar app Android</h2><p>Actualiza el APK que se ofrece para descarga.</p></div></div><div className="form-row"><label className="field-label">Versión<input value={apkVersion} onChange={(e) => setApkVersion(e.target.value)} /></label><label className="field-label">Archivo APK<input type="file" accept=".apk,application/vnd.android.package-archive" onChange={(e) => setApkFile(e.target.files?.[0] ?? null)} /></label></div><button className="button button-primary" onClick={publishApk} disabled={saving || !apkFile}><ArrowDownToLine size={16} /> {saving ? 'Publicando…' : 'Publicar versión'}</button><p className="helper-line"><ShieldCheck size={14} /> El APK estará disponible públicamente desde Storage.</p></section>}
     {tab === 'profile' && <AdminProfilePanel user={user} />}
     {tab === 'about' && <AboutPanel />}
