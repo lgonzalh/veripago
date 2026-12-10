@@ -53,6 +53,20 @@ object FirebaseClients {
             .update("lastLoginAt", com.google.firebase.firestore.FieldValue.serverTimestamp()).await()
     }
 
+    suspend fun updateOwnProfile(profile: UserProfile) = retryFirestoreCall {
+        val currentUser = auth?.currentUser ?: error("Vuelve a iniciar sesión para editar tu perfil.")
+        if (currentUser.uid != profile.uid) error("No puedes editar el perfil de otra cuenta.")
+        val database = firestore ?: error("No hay conexión con el servicio de VeriPago.")
+        database.collection("users").document(profile.uid)
+            .update(
+                mapOf(
+                    "displayName" to profile.displayName,
+                    "photoUrl" to profile.photoUrl,
+                ),
+            )
+            .await()
+    }
+
     fun initialize(context: Context) {
         if (app != null || BuildConfig.FIREBASE_API_KEY.isBlank() || BuildConfig.FIREBASE_PROJECT_ID.isBlank() || BuildConfig.FIREBASE_APP_ID.isBlank()) return
         val options = FirebaseOptions.Builder()

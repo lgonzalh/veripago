@@ -45,7 +45,7 @@ data class CapturedNotificationEntity(
     val merchantId: String,
     val sourcePackage: String,
     val rawTextMasked: String,
-    val extractedAmount: Long,
+    val extractedAmount: Long?,
     val extractedSender: String,
     val status: String,
     val receivedAt: Long,
@@ -153,6 +153,9 @@ interface NotificationDao {
 
 @Dao
 interface BankRuleDao {
+    @Query("SELECT * FROM bank_parser_rules")
+    suspend fun getAll(): List<BankRuleEntity>
+
     @Query("SELECT * FROM bank_parser_rules WHERE isActive = 1")
     suspend fun getActive(): List<BankRuleEntity>
 
@@ -241,7 +244,7 @@ interface MerchantQrDao {
 @Database(
     entities = [OrderEntity::class, CapturedNotificationEntity::class, BankRuleEntity::class, PendingSyncEntity::class,
         MerchantProductEntity::class, MerchantSettingEntity::class, MerchantQrEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class VeriPagoDatabase : RoomDatabase() {
@@ -275,11 +278,35 @@ abstract class VeriPagoDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE orders ADD COLUMN isDeleted INTEGER NOT NULL DEFAULT 0")
             }
         }
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS captured_notifications_new (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "idempotencyHash TEXT NOT NULL, merchantId TEXT NOT NULL, sourcePackage TEXT NOT NULL, " +
+                        "rawTextMasked TEXT NOT NULL, extractedAmount INTEGER, extractedSender TEXT NOT NULL, " +
+                        "status TEXT NOT NULL, receivedAt INTEGER NOT NULL, syncedAt INTEGER)",
+                )
+                db.execSQL(
+                    "INSERT INTO captured_notifications_new (" +
+                        "id, idempotencyHash, merchantId, sourcePackage, rawTextMasked, extractedAmount, " +
+                        "extractedSender, status, receivedAt, syncedAt) " +
+                        "SELECT id, idempotencyHash, merchantId, sourcePackage, rawTextMasked, extractedAmount, " +
+                        "extractedSender, status, receivedAt, syncedAt FROM captured_notifications",
+                )
+                db.execSQL("DROP TABLE captured_notifications")
+                db.execSQL("ALTER TABLE captured_notifications_new RENAME TO captured_notifications")
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_captured_notifications_idempotencyHash " +
+                        "ON captured_notifications(idempotencyHash)",
+                )
+            }
+        }
 
         @Volatile private var INSTANCE: VeriPagoDatabase? = null
         fun get(context: Context): VeriPagoDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, VeriPagoDatabase::class.java, "veripago.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build().also { INSTANCE = it }
         }
     }

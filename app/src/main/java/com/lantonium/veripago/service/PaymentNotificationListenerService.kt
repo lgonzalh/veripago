@@ -6,6 +6,7 @@ import android.service.notification.StatusBarNotification
 import androidx.core.content.ContextCompat
 import com.lantonium.veripago.AppGraph
 import com.lantonium.veripago.data.BankNotificationParser
+import com.lantonium.veripago.data.BankParserRuleDefaults
 import com.lantonium.veripago.data.FirebaseClients
 import com.lantonium.veripago.data.PendingSyncScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -24,9 +25,22 @@ class PaymentNotificationListenerService : NotificationListenerService() {
         runCatching {
             ContextCompat.startForegroundService(this, Intent(this, PaymentMonitorService::class.java))
         }
+        serviceScope.launch {
+            BankParserRuleDefaults.ensureInstalled(AppGraph.database)
+            // Revisit notifications still visible in the shade so a real event received while
+            // the listener was reconnecting is captured. Duplicate deliveries are idempotent.
+            runCatching { activeNotifications }
+                .getOrNull()
+                .orEmpty()
+                .forEach { captureNotification(it) }
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        serviceScope.launch { captureNotification(sbn) }
+    }
+
+    private suspend fun captureNotification(sbn: StatusBarNotification) {
         val user = FirebaseClients.auth?.currentUser ?: return
         val extras = sbn.notification.extras
         val text = listOfNotNull(
@@ -37,19 +51,32 @@ class PaymentNotificationListenerService : NotificationListenerService() {
         ).filter(String::isNotBlank).distinct().joinToString(" · ")
         if (text.isBlank()) return
 
-        serviceScope.launch {
-            val rules = AppGraph.database.bankRuleDao().getActive()
-            val rule = BankNotificationParser.matchingRule(text, sbn.packageName, rules) ?: return@launch
-            val match = AppGraph.payments.process(
+        val rules = AppGraph.database.bankRuleDao().getActive()
+        val maskedText = maskSensitiveText(text)
+        val rule = BankNotificationParser.matchingRule(text, sbn.packageName, rules)
+        if (rule != null) {
+            val payment = AppGraph.payments.processCaptured(
                 merchantId = user.uid,
                 sourcePackage = sbn.packageName,
-                maskedText = maskSensitiveText(text),
+                maskedText = maskedText,
                 text = text,
                 rule = rule,
                 receivedAt = sbn.postTime,
+            ) ?: return
+            PendingSyncScheduler.request(this)
+            android.util.Log.i(
+                "VeriPagoPayments",
+                "Captured ${sbn.packageName} payment amount=${payment.amount} matched=${payment.match != null}",
             )
-            PendingSyncScheduler.request(this@PaymentNotificationListenerService)
-            if (match != null) voice?.announce(match.order.totalAmount, match.order.customerName)
+            voice?.announce(payment.amount, payment.sender)
+        } else if (BankNotificationParser.matchingReviewRule(text, sbn.packageName, rules) != null) {
+            val captured = AppGraph.payments.captureForReview(
+                merchantId = user.uid,
+                sourcePackage = sbn.packageName,
+                maskedText = maskedText,
+                receivedAt = sbn.postTime,
+            )
+            if (captured) PendingSyncScheduler.request(this)
         }
     }
 

@@ -17,6 +17,22 @@ object BankNotificationParser {
             .filter { it.isActive && it.androidPackage == sourcePackage }
             .firstOrNull { parse(text, it) != null }
 
+    /**
+     * DaviPlata may confirm an incoming transfer without exposing its amount in the notification.
+     * Such events remain auditable, but can never be auto-reconciled to an order.
+     */
+    fun matchingReviewRule(text: String, sourcePackage: String, rules: List<BankRuleEntity>): BankRuleEntity? {
+        val normalized = normalizeName(text)
+        if ("transaccion exitosa" !in normalized || "recibiste plata" !in normalized) return null
+        return rules.asSequence()
+            .filter {
+                it.isActive &&
+                    it.androidPackage == sourcePackage &&
+                    it.walletName.equals(BankParserRuleConfig.DAVIPLATA, ignoreCase = true)
+            }
+            .firstOrNull()
+    }
+
     fun parse(text: String, rule: BankRuleEntity): ParsedTransfer? {
         return try {
             val amountMatch = Regex(rule.amountRegex).find(text) ?: return null
@@ -50,10 +66,15 @@ object BankNotificationParser {
         // NotificationListenerService may report the same notification more than once with
         // the same postTime. Preserve millisecond precision so separate same-value transfers
         // in a broad time window do not collapse into one idempotency key.
-        val stable = "$sourcePackage|$amount|$receivedAt|${normalizeName(sender)}"
-        return MessageDigest.getInstance("SHA-256").digest(stable.toByteArray())
-            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return sha256("$sourcePackage|$amount|$receivedAt|${normalizeName(sender)}")
     }
+
+    fun reviewHash(sourcePackage: String, receivedAt: Long, maskedText: String): String =
+        sha256("$sourcePackage|review|$receivedAt|${normalizeName(maskedText)}")
+
+    private fun sha256(value: String): String =
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     fun normalizeName(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFD)
         .replace(Regex("\\p{Mn}+"), "")

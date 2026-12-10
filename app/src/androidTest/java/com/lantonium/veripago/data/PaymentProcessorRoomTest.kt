@@ -92,6 +92,33 @@ class PaymentProcessorRoomTest {
     }
 
     @Test
+    fun daviplataConfirmationWithoutAmountIsCapturedForReviewAndNeverMatches() = runBlocking {
+        val receivedAt = 1_800_000_000_000L
+        database.orderDao().upsert(order("order-review", "Ana Pérez", receivedAt - 1_000L))
+
+        val captured = processor.captureForReview(
+            merchantId = "merchant-1",
+            sourcePackage = BankParserRuleConfig.DAVIPLATA_PACKAGE,
+            maskedText = "Transaccion exitosa: Recibiste Plata de otra entidad usando Llaves",
+            receivedAt = receivedAt,
+        )
+        val retry = processor.captureForReview(
+            merchantId = "merchant-1",
+            sourcePackage = BankParserRuleConfig.DAVIPLATA_PACKAGE,
+            maskedText = "Transaccion exitosa: Recibiste Plata de otra entidad usando Llaves",
+            receivedAt = receivedAt,
+        )
+
+        assertEquals(true, captured)
+        assertEquals(false, retry)
+        val notification = database.notificationDao().observeAll().first().single()
+        assertEquals("NEEDS_REVIEW", notification.status)
+        assertNull(notification.extractedAmount)
+        assertEquals("PENDING", database.orderDao().observeMerchantOrders("merchant-1").first().single().paymentStatus)
+        assertEquals(1, database.pendingSyncDao().nextBatch().size)
+    }
+
+    @Test
     fun deliveredProductIsStoredLocallyAndQueuedWithoutCompletingOrder() = runBlocking {
         val receivedAt = 1_800_000_000_000L
         database.orderDao().upsert(

@@ -2,11 +2,17 @@ package com.lantonium.veripago.data
 
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.tasks.await
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
 data class PaymentMatch(val notificationHash: String, val order: OrderEntity)
+data class ProcessedPayment(
+    val match: PaymentMatch?,
+    val amount: Long,
+    val sender: String,
+)
 
 class PaymentProcessor(private val database: VeriPagoDatabase) {
     fun observeOrders(merchantId: String): Flow<List<OrderEntity>> = database.orderDao().observeMerchantOrders(merchantId)
@@ -19,7 +25,23 @@ class PaymentProcessor(private val database: VeriPagoDatabase) {
         text: String,
         rule: BankRuleEntity,
         receivedAt: Long,
-    ): PaymentMatch? {
+    ): PaymentMatch? = processCaptured(
+        merchantId = merchantId,
+        sourcePackage = sourcePackage,
+        maskedText = maskedText,
+        text = text,
+        rule = rule,
+        receivedAt = receivedAt,
+    )?.match
+
+    suspend fun processCaptured(
+        merchantId: String,
+        sourcePackage: String,
+        maskedText: String,
+        text: String,
+        rule: BankRuleEntity,
+        receivedAt: Long,
+    ): ProcessedPayment? {
         val transfer = BankNotificationParser.parse(text, rule) ?: return null
         val hash = BankNotificationParser.idempotencyHash(sourcePackage, transfer.amount, receivedAt, transfer.sender)
         return database.withTransaction {
@@ -78,7 +100,47 @@ class PaymentProcessor(private val database: VeriPagoDatabase) {
                 payloadJson = notificationPayload,
                 createdAt = receivedAt,
             ))
-            match
+            ProcessedPayment(match = match, amount = transfer.amount, sender = transfer.sender)
+        }
+    }
+
+    suspend fun captureForReview(
+        merchantId: String,
+        sourcePackage: String,
+        maskedText: String,
+        receivedAt: Long,
+    ): Boolean {
+        val hash = BankNotificationParser.reviewHash(sourcePackage, receivedAt, maskedText)
+        return database.withTransaction {
+            val notificationId = database.notificationDao().insert(CapturedNotificationEntity(
+                idempotencyHash = hash,
+                merchantId = merchantId,
+                sourcePackage = sourcePackage,
+                rawTextMasked = maskedText,
+                extractedAmount = null,
+                extractedSender = "",
+                status = "NEEDS_REVIEW",
+                receivedAt = receivedAt,
+            ))
+            if (notificationId == -1L) return@withTransaction false
+            database.pendingSyncDao().enqueue(PendingSyncEntity(
+                operationId = "notification-$hash",
+                entityName = "payment_notifications",
+                entityId = hash,
+                payloadJson = JSONObject(mapOf(
+                    "merchantId" to merchantId,
+                    "deviceId" to android.os.Build.ID,
+                    "idempotencyHash" to hash,
+                    "sourcePackage" to sourcePackage,
+                    "rawTextMasked" to maskedText,
+                    "extractedSender" to "",
+                    "status" to "NEEDS_REVIEW",
+                    "receivedAt" to receivedAt,
+                    "syncedAt" to "SERVER_TIMESTAMP",
+                )).toString(),
+                createdAt = receivedAt,
+            ))
+            true
         }
     }
 
@@ -107,6 +169,12 @@ class PaymentProcessor(private val database: VeriPagoDatabase) {
                 createdAt = now,
             ))
         }
+    }
+
+    suspend fun removeOrder(orderId: String) {
+        val functions = FirebaseClients.functions ?: error("No hay conexión con el servicio de VeriPago.")
+        functions.getHttpsCallable("removeOrder").call(mapOf("orderId" to orderId)).await()
+        database.orderDao().markDeleted(orderId, System.currentTimeMillis())
     }
 
     suspend fun markItemDelivered(orderId: String, itemIndex: Int) {

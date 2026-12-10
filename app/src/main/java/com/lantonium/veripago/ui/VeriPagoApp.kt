@@ -50,6 +50,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -625,6 +626,7 @@ fun VeriPagoApp(activity: Activity) {
                         it,
                         paymentListenerAccessGranted = listenerAccessGranted,
                         onOpenNotificationSettings = { openPaymentListenerSettings(context) },
+                        onProfileUpdated = { updated -> profile = updated },
                     )
                 } }
                 composable("pedidos") { profile?.let { OrdersScreen(it, demoOrders, { demoOrders = it }) } }
@@ -766,6 +768,7 @@ private fun ProfileScreen(
     profile: UserProfile,
     paymentListenerAccessGranted: Boolean,
     onOpenNotificationSettings: () -> Boolean,
+    onProfileUpdated: (UserProfile) -> Unit,
 ) {
     val isDemo = isDemoMerchant(profile)
     val keyboardVisible = rememberKeyboardVisible()
@@ -858,6 +861,11 @@ private fun ProfileScreen(
                 AdminVoiceTestCard(voiceTestState, adminVoiceConfirmation::announceTest)
             }
         }
+        EditableProfileCard(
+            profile = profile,
+            compact = keyboardVisible,
+            onProfileUpdated = onProfileUpdated,
+        )
         if (profile.role == "COMERCIANTE") {
             AppCard {
                 Column(Modifier.fillMaxWidth().padding(if (keyboardVisible) 8.dp else 10.dp), verticalArrangement = Arrangement.spacedBy(if (keyboardVisible) 4.dp else 6.dp)) {
@@ -1003,6 +1011,103 @@ private fun ProfileScreen(
                     if (qrMessage.isNotBlank()) Text(qrMessage, color = if (qrMessageIsError) Color(0xFFB54743) else Green, fontSize = DesignTokens.bodyText, maxLines = 2)
                     if (isDemo) Text("La carga está disponible en tu cuenta de comerciante.", color = Muted, fontSize = DesignTokens.bodyText, maxLines = 1)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditableProfileCard(
+    profile: UserProfile,
+    compact: Boolean,
+    onProfileUpdated: (UserProfile) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var displayName by rememberSaveable(profile.uid, profile.displayName) {
+        mutableStateOf(profile.displayName)
+    }
+    var photoUrl by rememberSaveable(profile.uid, profile.photoUrl) {
+        mutableStateOf(profile.photoUrl)
+    }
+    var saving by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var isError by remember { mutableStateOf(false) }
+    val draft = ProfileEditDraft(displayName, photoUrl)
+    val changed = draft.normalized() != ProfileEditDraft(profile.displayName, profile.photoUrl)
+
+    AppCard {
+        Column(
+            Modifier.fillMaxWidth().padding(if (compact) 8.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 7.dp),
+        ) {
+            Text("Editar perfil", color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold)
+            Text(
+                "Puedes cambiar cómo aparece tu cuenta. El correo y el rol se administran por separado.",
+                color = Muted,
+                fontSize = DesignTokens.bodyText,
+                maxLines = 2,
+            )
+            VeriFixedTextField(
+                value = displayName,
+                onValueChange = { displayName = it.take(80); message = "" },
+                label = "Nombre visible",
+                enabled = !saving,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            VeriFixedTextField(
+                value = photoUrl,
+                onValueChange = { photoUrl = it.take(500); message = "" },
+                label = "Foto de perfil (URL HTTPS)",
+                placeholder = "Déjalo vacío para usar tus iniciales",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                enabled = !saving,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            AppButton(
+                enabled = changed && !saving,
+                onClick = {
+                    val validationError = validateProfileEdit(draft)
+                    if (validationError != null) {
+                        message = validationError
+                        isError = true
+                    } else {
+                        scope.launch {
+                            saving = true
+                            message = ""
+                            isError = false
+                            val normalized = draft.normalized()
+                            val updated = profile.copy(
+                                displayName = normalized.displayName,
+                                photoUrl = normalized.photoUrl,
+                            )
+                            runCatching {
+                                FirebaseClients.updateOwnProfile(updated)
+                                AppGraph.profileCache.save(updated)
+                            }.onSuccess {
+                                displayName = updated.displayName
+                                photoUrl = updated.photoUrl
+                                onProfileUpdated(updated)
+                                message = "Perfil actualizado."
+                            }.onFailure {
+                                message = firestoreWriteErrorMessage(it, "guardar el perfil", "No se pudo guardar tu perfil.")
+                                isError = true
+                            }
+                            saving = false
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                compact = compact,
+            ) {
+                Text(if (saving) "Guardando…" else "Guardar perfil", fontSize = DesignTokens.bodyText)
+            }
+            if (message.isNotBlank()) {
+                Text(
+                    message,
+                    color = if (isError) Color(0xFFB54743) else Green,
+                    fontSize = DesignTokens.bodyText,
+                    maxLines = 2,
+                )
             }
         }
     }
@@ -1333,7 +1438,7 @@ private fun MerchantScreen(
                                                 ?: error("Ingresa un WhatsApp de cliente válido, por ejemplo +57 300 000 0000.")
                                             val merchantPhone = normalizeWhatsappNumber(merchantWhatsapp)
                                                 ?: error("Guarda primero el WhatsApp del comercio en Perfil.")
-                                            val url = createShareLink(chargeLines, configuredPaymentMethods, defaultQrProvider)
+                                            val url = createShareLink(chargeLines, configuredPaymentMethods, defaultQrProvider, customerPhone)
                                             val title = if (chargeLines.size == 1) chargeLines.first().name
                                                 else "${chargeLines.first().name} + ${chargeLines.size - 1} productos"
                                             val message = buildPaymentWhatsAppMessage(title, formatCop(amount), url, merchantPhone)
@@ -1748,6 +1853,7 @@ private suspend fun createShareLink(
     lines: List<ChargeDraftLine>,
     paymentMethods: List<AndroidPaymentMethod>,
     defaultQrProvider: String,
+    customerPhone: String,
 ): String = withContext(Dispatchers.IO) {
     val functions = FirebaseClients.functions ?: error("Cloud Functions no está disponible.")
     val configuredMethods = paymentMethods
@@ -1765,7 +1871,8 @@ private suspend fun createShareLink(
         "defaultMode" to "WHATSAPP_LINK",
         "schemaJson" to mapOf("products" to lines.map { line ->
             mapOf("id" to line.id, "name" to line.name.trim(), "unitPrice" to line.unitPriceText.toLong(), "defaultQty" to line.quantityText.toInt())
-        }, "captureCustomerInfo" to true),
+        }, "captureCustomerInfo" to false),
+        "customerPhone" to customerPhone,
         "paymentProvider" to primaryMethod.provider,
         "paymentMethods" to configuredMethods.map { method -> mapOf(
             "provider" to method.provider,
@@ -1907,8 +2014,11 @@ private fun OrdersScreen(profile: UserProfile, demoOrders: List<OrderEntity>, on
     val observedOrders by ordersFlow.collectAsState(initial = emptyList())
     val orders = if (isDemo) demoOrders else observedOrders
     val scope = rememberCoroutineScope()
+    var orderToRemove by remember { mutableStateOf<OrderEntity?>(null) }
+    var removalError by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().background(Color(0xFFF5F7FA)).padding(18.dp)) {
         if (isDemo) DemoNotice()
+        if (removalError.isNotBlank()) AdminInlineError(removalError)
         Text("PEDIDOS Y ENTREGAS", color = Color(0xFF3473CC), fontSize = DesignTokens.bodyText, letterSpacing = 1.1.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(5.dp)); Text("Trazabilidad", color = Navy, fontSize = VeriType.ScreenTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(13.dp))
@@ -1933,9 +2043,29 @@ private fun OrdersScreen(profile: UserProfile, demoOrders: List<OrderEntity>, on
                         if (isDemo) onDemoOrdersChange(demoOrders.map { if (it.orderId == order.orderId) it.copy(deliveryStatus = "DELIVERED") else it })
                         else scope.launch { AppGraph.payments.markDelivered(order.orderId); PendingSyncScheduler.request(context) }
                     }) else null,
+                    onRemoveOrder = if (profile.role == "COMERCIANTE" && order.paymentStatus == "PENDING") ({ orderToRemove = order }) else null,
                 )
             }
         }
+    }
+    orderToRemove?.let { order ->
+        AlertDialog(
+            onDismissRequest = { orderToRemove = null },
+            title = { Text("Retirar pedido", color = Navy, fontWeight = FontWeight.Bold) },
+            text = { Text("El pedido ${order.orderCode} dejará de aparecer y el enlace de pago quedará cancelado. ¿Quieres continuar?", color = Muted) },
+            dismissButton = { TextButton(onClick = { orderToRemove = null }) { Text("Conservar") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    orderToRemove = null
+                    if (isDemo) onDemoOrdersChange(demoOrders.filterNot { it.orderId == order.orderId })
+                    else scope.launch {
+                        removalError = ""
+                        runCatching { AppGraph.payments.removeOrder(order.orderId) }
+                            .onFailure { removalError = it.localizedMessage ?: "No se pudo retirar el pedido. Inténtalo de nuevo." }
+                    }
+                }) { Text("Retirar pedido", color = Color(0xFFB54743)) }
+            },
+        )
     }
 }
 
@@ -1947,7 +2077,13 @@ private fun ListenerStatusScreen(
 ) {
     val context = LocalContext.current
     var settingsError by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(Color(0xFFF5F7FA)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val captures by remember { AppGraph.database.notificationDao().observeAll() }
+        .collectAsState(initial = emptyList())
+    Column(
+        Modifier.fillMaxSize().background(Color(0xFFF5F7FA)).padding(20.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         if (isDemo) DemoNotice()
         Text("CELULAR RECEPTOR", color = Color(0xFF3473CC), fontSize = DesignTokens.bodyText, letterSpacing = 1.1.sp, fontWeight = FontWeight.Bold)
         Text("Confirmación bancaria", color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold)
@@ -1968,6 +2104,46 @@ private fun ListenerStatusScreen(
                 Text("Billeteras compatibles", color = Navy, fontWeight = FontWeight.Bold, fontSize = DesignTokens.bodyText)
                 Text("Nequi · Daviplata · Bre-B", color = Muted, fontSize = DesignTokens.bodyText)
                 Text("Las reglas se actualizan automáticamente y quedan disponibles sin conexión.", color = Muted, fontSize = DesignTokens.bodyText)
+            }
+        }
+        AppCard {
+            Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("Últimas capturas reales", color = Navy, fontWeight = FontWeight.Bold, fontSize = DesignTokens.bodyText)
+                if (captures.isEmpty()) {
+                    Text("Todavía no hay notificaciones capturadas.", color = Muted, fontSize = DesignTokens.bodyText)
+                } else {
+                    captures.take(5).forEachIndexed { index, capture ->
+                        if (index > 0) HorizontalDivider(color = Color(0xFFE0E7F0))
+                        val wallet = when (capture.sourcePackage) {
+                            BankParserRuleConfig.NEQUI_PACKAGE -> "Nequi"
+                            BankParserRuleConfig.DAVIPLATA_PACKAGE -> "DaviPlata"
+                            else -> capture.sourcePackage
+                        }
+                        val status = when (capture.status) {
+                            "MATCHED" -> "Pago conciliado"
+                            "NEEDS_REVIEW" -> "Requiere revisión"
+                            else -> "Sin coincidencia"
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(wallet, color = Navy, fontWeight = FontWeight.SemiBold, fontSize = DesignTokens.bodyText, modifier = Modifier.weight(1f))
+                                Text(status, color = if (capture.status == "MATCHED") Green else Color(0xFFB77C36), fontSize = DesignTokens.fieldLabel)
+                            }
+                            Text(
+                                capture.extractedAmount?.let(::formatCop) ?: "Monto no incluido en la notificación",
+                                color = Navy,
+                                fontSize = DesignTokens.bodyText,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                if (capture.extractedSender.isBlank()) "Remitente no incluido" else capture.extractedSender,
+                                color = Muted,
+                                fontSize = DesignTokens.fieldLabel,
+                            )
+                            Text(capture.rawTextMasked, color = Muted, fontSize = DesignTokens.fieldLabel, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             }
         }
     }
@@ -1997,6 +2173,7 @@ private fun AdminScreen() {
     var overview by remember { mutableStateOf<AdminOverview?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
+    var orderToRemove by remember { mutableStateOf<AdminOrderItem?>(null) }
     fun refresh() {
         scope.launch {
             loading = true
@@ -2046,7 +2223,26 @@ private fun AdminScreen() {
         if (loading && overview == null) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
         val recentOrders = overview?.orders.orEmpty()
         if (!loading && recentOrders.isEmpty()) item { EmptyCard("Todavía no hay pedidos registrados.") }
-        items(recentOrders, key = { it.id }) { order -> AdminOrderRow(order) }
+        items(recentOrders, key = { it.id }) { order -> AdminOrderRow(order, onRemove = { orderToRemove = order }) }
+    }
+    orderToRemove?.let { order ->
+        AlertDialog(
+            onDismissRequest = { orderToRemove = null },
+            title = { Text("Retirar pedido", color = Navy, fontWeight = FontWeight.Bold) },
+            text = { Text("El pedido ${order.orderCode} desaparecerá de la operación y su enlace quedará cancelado. El historial de pago se conserva. ¿Continuar?", color = Muted) },
+            dismissButton = { TextButton(onClick = { orderToRemove = null }) { Text("Cancelar") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    orderToRemove = null
+                    scope.launch {
+                        error = ""
+                        runCatching { AppGraph.payments.removeOrder(order.id) }
+                            .onSuccess { refresh() }
+                            .onFailure { error = it.localizedMessage ?: "No se pudo retirar el pedido. Inténtalo de nuevo." }
+                    }
+                }) { Text("Retirar pedido", color = Color(0xFFB54743)) }
+            },
+        )
     }
 }
 
@@ -2336,7 +2532,7 @@ private fun AdminPlatformScreen() {
     val context = LocalContext.current
     var release by remember { mutableStateOf<PlatformRelease?>(null) }
     var selectedApk by remember { mutableStateOf<Uri?>(null) }
-    var version by rememberSaveable { mutableStateOf(BuildConfig.VERSION_NAME) }
+    val version = BuildConfig.VERSION_NAME
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
@@ -2383,8 +2579,9 @@ private fun AdminPlatformScreen() {
             AppCard {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                     Text("Publicar app Android", color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold)
-                    Text("Selecciona el APK y confirma la versión que se mostrará en la web.", color = Muted, fontSize = DesignTokens.bodyText)
-                    VeriFixedTextField(version, { version = it }, label = "Versión", modifier = Modifier.fillMaxWidth())
+                    Text("La versión se comparte con la web y se toma de esta compilación.", color = Muted, fontSize = DesignTokens.bodyText)
+                    VeriFixedTextField(version, {}, label = "Versión Android", modifier = Modifier.fillMaxWidth(), enabled = false)
+                    Text(VersionHelper.getGreekVersionString(), color = Muted, fontSize = DesignTokens.bodyText)
                     OutlinedButton(onClick = { apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) }, modifier = Modifier.fillMaxWidth()) {
                         Text(selectedApk?.lastPathSegment?.substringAfterLast(':') ?: "Seleccionar archivo APK", maxLines = 1)
                     }
@@ -2408,7 +2605,7 @@ private fun AdminPlatformScreen() {
 }
 
 @Composable
-private fun AdminOrderRow(order: AdminOrderItem) {
+private fun AdminOrderRow(order: AdminOrderItem, onRemove: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(13.dp)) {
         Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -2416,6 +2613,7 @@ private fun AdminOrderRow(order: AdminOrderItem) {
                 Text("${order.orderCode} · ${order.paymentStatus.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }}", color = Muted, fontSize = DesignTokens.bodyText, maxLines = 1)
             }
             Text(formatCop(order.totalAmount), color = Navy, fontSize = DesignTokens.bodyText, fontWeight = FontWeight.Bold)
+            IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, contentDescription = "Eliminar pedido", tint = Color(0xFFB54743)) }
         }
     }
 }
@@ -2447,7 +2645,7 @@ private fun CompactOrder(order: OrderEntity) {
 }
 
 @Composable
-private fun OrderCard(order: OrderEntity, onItemDelivered: ((Int) -> Unit)?, onOrderDelivered: (() -> Unit)?) {
+private fun OrderCard(order: OrderEntity, onItemDelivered: ((Int) -> Unit)?, onOrderDelivered: (() -> Unit)?, onRemoveOrder: (() -> Unit)? = null) {
     val items = runCatching {
         val json = org.json.JSONArray(order.itemsJson)
         (0 until json.length()).mapNotNull { index -> json.optJSONObject(index)?.let { it.optString("name", "Producto") to it.optInt("qty", 1) } }
@@ -2490,6 +2688,14 @@ private fun OrderCard(order: OrderEntity, onItemDelivered: ((Int) -> Unit)?, onO
                         modifier = Modifier.weight(1f),
                     )
                     Text("${deliveredIndexes.intersect(items.indices.toSet()).size}/${items.size}", color = Muted, fontSize = DesignTokens.bodyText)
+                }
+            }
+            if (onRemoveOrder != null) {
+                Spacer(Modifier.height(5.dp))
+                TextButton(onClick = onRemoveOrder, modifier = Modifier.align(Alignment.End)) {
+                    Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFB54743))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Eliminar pedido", color = Color(0xFFB54743), fontSize = DesignTokens.bodyText)
                 }
             }
         }
