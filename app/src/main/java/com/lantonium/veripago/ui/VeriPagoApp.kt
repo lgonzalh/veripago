@@ -377,13 +377,12 @@ fun VeriPagoApp(activity: Activity) {
     var listenerAccessGranted by remember { mutableStateOf(isPaymentListenerAccessGranted(context)) }
 
     DisposableEffect(activity, profile?.uid, profile?.role) {
-        val role = profile?.role
         val lifecycleOwner = activity as? LifecycleOwner
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 val granted = isPaymentListenerAccessGranted(context)
                 listenerAccessGranted = granted
-                if (role == "COMERCIANTE" && granted) startPaymentListener(context)
+                if (!granted) PaymentMonitorService.stop(context)
             }
         }
         lifecycleOwner?.lifecycle?.addObserver(observer)
@@ -519,6 +518,7 @@ fun VeriPagoApp(activity: Activity) {
                         IconButton(onClick = {
                             scope.launch {
                                 if (!isDemoMerchant(signedInProfile)) {
+                                    PaymentMonitorService.stop(context)
                                     FirebaseClients.auth?.signOut()
                                     AppGraph.profileCache.clear()
                                 }
@@ -2104,7 +2104,7 @@ private fun ListenerStatusScreen(
                 if (isDemo) Text("La demostración no solicita ni modifica permisos del teléfono.", color = Muted, fontSize = DesignTokens.bodyText)
                 else {
                     Button(onClick = { settingsError = !onOpenSettings() }, modifier = Modifier.fillMaxWidth()) { Text(if (allowed) "Administrar permiso" else "Activar escucha bancaria") }
-                    if (allowed) OutlinedButton(onClick = { startPaymentListener(context) }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.NotificationsActive, null); Spacer(Modifier.width(6.dp)); Text("Reanudar escucha") }
+                    if (allowed) OutlinedButton(onClick = { PaymentMonitorService.start(context, durationSeconds = null) }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.NotificationsActive, null); Spacer(Modifier.width(6.dp)); Text("Iniciar escucha continua") }
                     if (settingsError) Text("No se pudieron abrir los ajustes del teléfono.", color = Color(0xFFB54743), fontSize = DesignTokens.bodyText)
                 }
             }
@@ -2721,13 +2721,6 @@ private fun EmptyCard(text: String) {
 
 private fun formatCop(value: Long): String = "\$ ${NumberFormat.getIntegerInstance(Locale("es", "CO")).format(value)}"
 
-private fun startPaymentListener(context: android.content.Context) {
-    val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners").orEmpty()
-    if (hasPaymentListenerAccess(enabled, context.packageName)) {
-        androidx.core.content.ContextCompat.startForegroundService(context, Intent(context, PaymentMonitorService::class.java))
-    }
-}
-
 private fun isPaymentListenerAccessGranted(context: android.content.Context): Boolean {
     val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
     return hasPaymentListenerAccess(enabled, context.packageName)
@@ -2738,10 +2731,6 @@ private fun openPaymentListenerSettings(context: android.content.Context): Boole
 }.isSuccess
 
 private fun requestPaymentListenerAccess(context: android.content.Context) {
-    if (isPaymentListenerAccessGranted(context)) {
-        startPaymentListener(context)
-        return
-    }
-    openPaymentListenerSettings(context)
+    if (!isPaymentListenerAccessGranted(context)) openPaymentListenerSettings(context)
 }
 

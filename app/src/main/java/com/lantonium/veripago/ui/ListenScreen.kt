@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -54,6 +55,7 @@ import com.lantonium.veripago.AppGraph
 import com.lantonium.veripago.R
 import com.lantonium.veripago.data.BankParserRuleConfig
 import com.lantonium.veripago.data.CapturedNotificationEntity
+import com.lantonium.veripago.service.PaymentMonitorService
 import com.lantonium.veripago.ui.components.AppButton
 import com.lantonium.veripago.ui.components.AppCard
 import com.lantonium.veripago.ui.components.AppOutlinedButton
@@ -74,14 +76,18 @@ internal fun ListenScreen(
     allowed: Boolean,
     onOpenSettings: () -> Boolean,
 ) {
+    val context = LocalContext.current
     val captures by remember { AppGraph.database.notificationDao().observeAll() }
         .collectAsState(initial = emptyList())
+    val serviceSessionActive by PaymentMonitorService.isSessionActive.collectAsState()
+    val serviceStartedAt by PaymentMonitorService.sessionStartedAt.collectAsState()
+    val serviceDurationSeconds by PaymentMonitorService.sessionDurationSeconds.collectAsState()
     var modeKey by rememberSaveable { mutableStateOf(ListenMode.TIMED.name) }
-    var listening by rememberSaveable { mutableStateOf(false) }
     var sessionStartedAt by rememberSaveable { mutableLongStateOf(0L) }
     var remaining by rememberSaveable { mutableIntStateOf(LISTEN_SESSION_SECONDS) }
     var settingsError by rememberSaveable { mutableStateOf(false) }
     val mode = ListenMode.valueOf(modeKey)
+    val listening = serviceSessionActive
     val sessionCapture = captures.firstOrNull {
         sessionStartedAt > 0L &&
             it.receivedAt >= sessionStartedAt &&
@@ -89,12 +95,20 @@ internal fun ListenScreen(
     }
     val latestWalletCapture = captures.firstOrNull { isWalletNotificationPackage(it.sourcePackage) }
 
+    LaunchedEffect(serviceSessionActive, serviceStartedAt, serviceDurationSeconds) {
+        if (serviceSessionActive) {
+            sessionStartedAt = serviceStartedAt
+            modeKey = if (serviceDurationSeconds == null) ListenMode.CONTINUOUS.name else ListenMode.TIMED.name
+            remaining = serviceDurationSeconds ?: LISTEN_SESSION_SECONDS
+        }
+    }
+
     LaunchedEffect(listening, mode, sessionStartedAt) {
         if (!listening || mode != ListenMode.TIMED) return@LaunchedEffect
         while (true) {
             remaining = listenRemainingSeconds(sessionStartedAt, System.currentTimeMillis())
             if (remaining <= 0) {
-                listening = false
+                PaymentMonitorService.stop(context)
                 break
             }
             delay(250)
@@ -103,7 +117,7 @@ internal fun ListenScreen(
 
     LaunchedEffect(sessionCapture?.id, listening, mode) {
         if (mode == ListenMode.TIMED && listening && sessionCapture != null) {
-            listening = false
+            PaymentMonitorService.stop(context)
         }
     }
 
@@ -193,11 +207,13 @@ internal fun ListenScreen(
                                 return@clickable
                             }
                             if (listening) {
-                                listening = false
+                                PaymentMonitorService.stop(context)
                             } else {
-                                sessionStartedAt = System.currentTimeMillis()
                                 remaining = LISTEN_SESSION_SECONDS
-                                listening = true
+                                PaymentMonitorService.start(
+                                    context = context,
+                                    durationSeconds = if (mode == ListenMode.TIMED) LISTEN_SESSION_SECONDS else null,
+                                )
                             }
                         },
                     contentAlignment = Alignment.Center,

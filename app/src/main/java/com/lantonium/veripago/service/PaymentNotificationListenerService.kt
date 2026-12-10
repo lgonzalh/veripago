@@ -1,9 +1,7 @@
 package com.lantonium.veripago.service
 
-import android.content.Intent
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import androidx.core.content.ContextCompat
 import com.lantonium.veripago.AppGraph
 import com.lantonium.veripago.data.BankNotificationParser
 import com.lantonium.veripago.data.BankParserRuleDefaults
@@ -22,9 +20,6 @@ class PaymentNotificationListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         voice = VoiceConfirmationEngine(this)
-        runCatching {
-            ContextCompat.startForegroundService(this, Intent(this, PaymentMonitorService::class.java))
-        }
         serviceScope.launch {
             BankParserRuleDefaults.ensureInstalled(AppGraph.database)
             // Revisit notifications still visible in the shade so a real event received while
