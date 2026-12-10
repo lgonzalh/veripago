@@ -39,8 +39,12 @@ class VoiceConfirmationEngine(context: Context) : TextToSpeech.OnInitListener {
 
     private fun speakPaymentAnnouncement(announcement: PaymentAnnouncement) {
         if (!ready) return
-        val recipient = announcement.customerName.trim().ifBlank { "pedido pendiente" }
-        val text = "VeriPago: recibiste ${numberFormat.format(announcement.amount)} pesos, pedido de $recipient"
+        val recipient = announcement.customerName.trim()
+        val text = if (recipient.isBlank()) {
+            "VeriPago: recibiste ${numberFormat.format(announcement.amount)} pesos"
+        } else {
+            "VeriPago: recibiste ${numberFormat.format(announcement.amount)} pesos, pedido de $recipient"
+        }
         engine.speak(text, TextToSpeech.QUEUE_ADD, null, "payment-${System.nanoTime()}")
     }
 

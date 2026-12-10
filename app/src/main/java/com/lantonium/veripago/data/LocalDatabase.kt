@@ -153,6 +153,9 @@ interface NotificationDao {
 
 @Dao
 interface BankRuleDao {
+    @Query("SELECT * FROM bank_parser_rules")
+    suspend fun getAll(): List<BankRuleEntity>
+
     @Query("SELECT * FROM bank_parser_rules WHERE isActive = 1")
     suspend fun getActive(): List<BankRuleEntity>
 

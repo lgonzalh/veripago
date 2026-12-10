@@ -19,7 +19,11 @@ class VersionHelperTest {
         assertEquals("Neptune", VersionHelper.getBuildLabel(65))
         assertEquals("Ceres", VersionHelper.getBuildLabel(66))
         assertEquals("Mars", VersionHelper.getBuildLabel(68))
-        assertEquals("Ver 1.0 build Mars", VersionHelper.getGreekVersionString())
+        assertEquals("Venus", VersionHelper.getBuildLabel(69))
+        assertEquals("Vulcan", VersionHelper.getBuildLabel(70))
+        assertEquals("Mercury", VersionHelper.getBuildLabel(71))
+        assertEquals("Vesta", VersionHelper.getBuildLabel(72))
+        assertEquals("Ver 1.0 build Vesta", VersionHelper.getGreekVersionString())
         assertEquals("Janus", VersionHelper.getBuildLabel(74))
         assertEquals("Zeus-2", VersionHelper.getBuildLabel(75))
     }

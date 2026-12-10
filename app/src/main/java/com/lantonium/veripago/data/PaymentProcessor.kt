@@ -8,6 +8,11 @@ import org.json.JSONObject
 import java.util.UUID
 
 data class PaymentMatch(val notificationHash: String, val order: OrderEntity)
+data class ProcessedPayment(
+    val match: PaymentMatch?,
+    val amount: Long,
+    val sender: String,
+)
 
 class PaymentProcessor(private val database: VeriPagoDatabase) {
     fun observeOrders(merchantId: String): Flow<List<OrderEntity>> = database.orderDao().observeMerchantOrders(merchantId)
@@ -20,7 +25,23 @@ class PaymentProcessor(private val database: VeriPagoDatabase) {
         text: String,
         rule: BankRuleEntity,
         receivedAt: Long,
-    ): PaymentMatch? {
+    ): PaymentMatch? = processCaptured(
+        merchantId = merchantId,
+        sourcePackage = sourcePackage,
+        maskedText = maskedText,
+        text = text,
+        rule = rule,
+        receivedAt = receivedAt,
+    )?.match
+
+    suspend fun processCaptured(
+        merchantId: String,
+        sourcePackage: String,
+        maskedText: String,
+        text: String,
+        rule: BankRuleEntity,
+        receivedAt: Long,
+    ): ProcessedPayment? {
         val transfer = BankNotificationParser.parse(text, rule) ?: return null
         val hash = BankNotificationParser.idempotencyHash(sourcePackage, transfer.amount, receivedAt, transfer.sender)
         return database.withTransaction {
@@ -79,7 +100,7 @@ class PaymentProcessor(private val database: VeriPagoDatabase) {
                 payloadJson = notificationPayload,
                 createdAt = receivedAt,
             ))
-            match
+            ProcessedPayment(match = match, amount = transfer.amount, sender = transfer.sender)
         }
     }
 

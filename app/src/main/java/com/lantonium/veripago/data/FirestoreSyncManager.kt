@@ -54,9 +54,10 @@ class FirestoreSyncManager(private val database: VeriPagoDatabase) {
                             updatedAt = doc.getTimestamp("updatedAt")?.toDate()?.time ?: 0L,
                         )
                     }
+                    val mergedRules = BankParserRuleDefaults.mergeWithRemote(rules)
                     database.withTransaction {
                         database.bankRuleDao().clearAll()
-                        if (rules.isNotEmpty()) database.bankRuleDao().upsertAll(rules)
+                        database.bankRuleDao().upsertAll(mergedRules)
                     }
                 }
             }
