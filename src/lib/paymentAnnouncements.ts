@@ -1,11 +1,9 @@
 import type { OrderRecord } from './types'
 
-const isVerified = (status: string) => status === 'VERIFIED_AUTO' || status === 'VERIFIED_MANUAL'
+const verifiedStatuses = new Set(['VERIFIED_AUTO', 'VERIFIED_MANUAL'])
 
-export function newlyVerifiedOrders(previousOrders: OrderRecord[], currentOrders: OrderRecord[]) {
-  const previousById = new Map(previousOrders.map((order) => [order.id, order]))
-  return currentOrders.filter((order) => {
-    const previous = previousById.get(order.id)
-    return previous?.paymentStatus === 'PENDING' && isVerified(order.paymentStatus)
-  })
+export function newlyVerifiedOrders(previous: readonly OrderRecord[], current: readonly OrderRecord[], hasServerBaseline: boolean): OrderRecord[] {
+  if (!hasServerBaseline) return []
+  const previousVerifiedIds = new Set(previous.filter((order) => verifiedStatuses.has(order.paymentStatus)).map((order) => order.id))
+  return current.filter((order) => verifiedStatuses.has(order.paymentStatus) && !previousVerifiedIds.has(order.id))
 }

@@ -65,6 +65,8 @@ export interface PaymentLink {
   paymentMethods?: PaymentMethod[]
   merchantWhatsapp?: string
   adjustments?: MerchantAdjustments
+  checkoutSessionId?: string
+  orderCode?: string
   isActive: boolean
 }
 
@@ -81,6 +83,7 @@ export interface OrderRecord {
   checkoutChannel: string
   paymentStatus: PaymentStatus
   deliveryStatus: DeliveryStatus
+  isDeleted?: boolean
   deliveredItemIndexes?: number[]
   localUpdatedAt?: number
   serverUpdatedAt?: { toDate: () => Date } | Date

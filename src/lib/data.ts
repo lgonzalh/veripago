@@ -87,9 +87,9 @@ export async function getPublicMerchantQr(merchantId: string, provider: PaymentP
     : null
 }
 
-export async function createPaymentLink(input: Omit<PaymentLink, 'id' | 'merchantId' | 'isActive'>) {
+export async function createPaymentLink(input: Omit<PaymentLink, 'id' | 'merchantId' | 'isActive' | 'checkoutSessionId' | 'orderCode'> & { customerPhone?: string }) {
   const { functions } = requireServices()
-  const call = httpsCallable<typeof input, { id: string; slug: string }>(functions, 'createPaymentLink')
+  const call = httpsCallable<typeof input, { id: string; slug: string; checkoutSessionId?: string; orderCode?: string }>(functions, 'createPaymentLink')
   return (await call(input)).data
 }
 
@@ -124,23 +124,36 @@ export async function getOrders(uid: string, role: Role) {
   const { db } = requireServices()
   const key = role === 'COMERCIANTE' ? 'merchantId' : 'customerUid'
   const result = await getDocs(query(collection(db, 'orders'), where(key, '==', uid), orderBy('createdAt', 'desc')))
-  return result.docs.map((item) => ({ ...item.data(), id: item.id }) as OrderRecord)
-}
-export function watchOrders(uid: string, role: Role, callback: (orders: OrderRecord[], fromCache: boolean) => void, onError?: (error: unknown) => void): Unsubscribe {
-  const { db } = requireServices()
-  const key = role === 'COMERCIANTE' ? 'merchantId' : 'customerUid'
-  const ordersQuery = query(collection(db, 'orders'), where(key, '==', uid), orderBy('createdAt', 'desc'))
-  return onSnapshot(ordersQuery, { includeMetadataChanges: true }, (snapshot) => {
-    callback(snapshot.docs.map((item) => ({ ...item.data(), id: item.id }) as OrderRecord), snapshot.metadata.fromCache)
-  }, onError)
+  return result.docs
+    .filter((item) => item.get('isDeleted') !== true)
+    .map((item) => ({ ...item.data(), id: item.id }) as OrderRecord)
 }
 
-export function watchAllOrders(callback: (orders: OrderRecord[], fromCache: boolean) => void, onError?: (error: unknown) => void): Unsubscribe {
+export function watchOrders(uid: string, role: Role, onChange: (orders: OrderRecord[], fromCache: boolean) => void, onError: (error: Error) => void) {
   const { db } = requireServices()
-  const ordersQuery = query(collection(db, 'orders'), orderBy('createdAt', 'desc'))
-  return onSnapshot(ordersQuery, { includeMetadataChanges: true }, (snapshot) => {
-    callback(snapshot.docs.map((item) => ({ ...item.data(), id: item.id }) as OrderRecord), snapshot.metadata.fromCache)
-  }, onError)
+  const key = role === 'COMERCIANTE' ? 'merchantId' : 'customerUid'
+  const orderQuery = query(collection(db, 'orders'), where(key, '==', uid), orderBy('createdAt', 'desc'))
+  return onSnapshot(orderQuery, { includeMetadataChanges: true }, (snapshot) => {
+    const orders = snapshot.docs
+      .filter((item) => item.get('isDeleted') !== true)
+      .map((item) => ({ ...item.data(), id: item.id }) as OrderRecord)
+    onChange(orders, snapshot.metadata.fromCache)
+  }, (reason) => onError(reason))
+}
+
+export function watchAllOrders(onChange: (orders: OrderRecord[]) => void, onError: (error: Error) => void) {
+  const { db } = requireServices()
+  return onSnapshot(query(collection(db, 'orders'), orderBy('createdAt', 'desc')), { includeMetadataChanges: true }, (snapshot) => {
+    onChange(snapshot.docs
+      .filter((item) => item.get('isDeleted') !== true)
+      .map((item) => ({ ...item.data(), id: item.id }) as OrderRecord))
+  }, (reason) => onError(reason))
+}
+
+export async function removeOrder(orderId: string) {
+  const { functions } = requireServices()
+  const call = httpsCallable<{ orderId: string }, { removed: boolean }>(functions, 'removeOrder')
+  return (await call({ orderId })).data
 }
 
 export async function markOrderDelivered(orderId: string) {

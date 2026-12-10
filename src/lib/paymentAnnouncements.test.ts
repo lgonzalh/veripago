@@ -2,18 +2,38 @@ import { describe, expect, it } from 'vitest'
 import { newlyVerifiedOrders } from './paymentAnnouncements'
 import type { OrderRecord } from './types'
 
-const order = (id: string, paymentStatus: OrderRecord['paymentStatus']) => ({ id, paymentStatus } as OrderRecord)
+function order(id: string, paymentStatus: OrderRecord['paymentStatus']): OrderRecord {
+  return {
+    id,
+    linkId: 'link-1',
+    merchantId: 'merchant-1',
+    orderCode: id.toUpperCase(),
+    customerUid: null,
+    customerName: 'Cliente',
+    customerPhone: '',
+    items: [{ name: 'Producto', qty: 1, unitPrice: 15000, subtotal: 15000 }],
+    totalAmount: 15000,
+    checkoutChannel: 'MOBILE_IN_SITU_QR',
+    paymentStatus,
+    deliveryStatus: 'PENDING_DELIVERY',
+  }
+}
 
-describe('newlyVerifiedOrders', () => {
-  it('only returns orders that changed from pending to verified', () => {
-    const previous = [order('paid', 'PENDING'), order('still-pending', 'PENDING'), order('already-paid', 'VERIFIED_AUTO')]
-    const current = [order('paid', 'VERIFIED_MANUAL'), order('still-pending', 'PENDING'), order('already-paid', 'VERIFIED_AUTO')]
-
-    expect(newlyVerifiedOrders(previous, current).map(({ id }) => id)).toEqual(['paid'])
+describe('live verified payment announcements', () => {
+  it('does not announce historic paid orders while establishing the server baseline', () => {
+    expect(newlyVerifiedOrders([], [order('old-order', 'VERIFIED_AUTO')], false)).toEqual([])
   })
 
-  it('does not announce the first snapshot or historical verified orders', () => {
-    const firstSnapshot = [order('historical', 'VERIFIED_AUTO')]
-    expect(newlyVerifiedOrders([], firstSnapshot)).toEqual([])
+  it('announces a new payment once when it changes from pending to verified', () => {
+    const pending = order('order-1', 'PENDING')
+    const verified = order('order-1', 'VERIFIED_AUTO')
+    expect(newlyVerifiedOrders([pending], [verified], true)).toEqual([verified])
+    expect(newlyVerifiedOrders([verified], [verified], true)).toEqual([])
+  })
+
+  it('announces either real verification status but not cancelled orders', () => {
+    const manual = order('manual', 'VERIFIED_MANUAL')
+    const cancelled = order('cancelled', 'CANCELLED')
+    expect(newlyVerifiedOrders([], [manual, cancelled], true)).toEqual([manual])
   })
 })
