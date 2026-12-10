@@ -888,9 +888,9 @@ private fun ProfileScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             VeriFixedTextField(
                                 value = whatsappDraft,
-                                onValueChange = { whatsappDraft = it.take(20); contactMessage = "" },
+                                onValueChange = { whatsappDraft = sanitizeColombianWhatsappInput(it); contactMessage = "" },
                                 label = "Número del comerciante",
-                                placeholder = "300 000 00 00",
+                                placeholder = "3000000000",
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 enabled = !loadingContact && !savingContact,
                                 modifier = Modifier.weight(1f),
@@ -899,7 +899,7 @@ private fun ProfileScreen(
                                 enabled = !loadingContact && !savingContact && whatsappDraft != whatsappNumber,
                                 onClick = {
                                     val normalized = normalizeWhatsappNumber(whatsappDraft)
-                                    if (normalized == null) contactMessage = "Ingresa un número válido, por ejemplo 300 000 00 00."
+                                    if (normalized == null) contactMessage = "Ingresa un número válido, por ejemplo 3000000000."
                                     else scope.launch {
                                         savingContact = true
                                         contactMessage = ""
@@ -1393,9 +1393,9 @@ private fun MerchantScreen(
                     }
                     VeriFixedTextField(
                         value = customerWhatsapp,
-                        onValueChange = { customerWhatsapp = it.take(20) },
+                        onValueChange = { customerWhatsapp = sanitizeColombianWhatsappInput(it) },
                         label = "WhatsApp del cliente",
-                        placeholder = "300 000 00 00",
+                        placeholder = "3000000000",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1447,7 +1447,7 @@ private fun MerchantScreen(
                                             ).joinToString("\n")
                                         } else {
                                             val customerPhone = normalizeWhatsappNumber(customerWhatsapp)
-                                                ?: error("Ingresa un WhatsApp de cliente válido, por ejemplo +57 300 000 0000.")
+                                                ?: error("Ingresa un WhatsApp de cliente válido, por ejemplo 573000000000.")
                                             val merchantPhone = normalizeWhatsappNumber(merchantWhatsapp)
                                                 ?: error("Guarda primero el WhatsApp del comercio en Perfil.")
                                             val url = createShareLink(chargeLines, configuredPaymentMethods, defaultQrProvider, customerPhone)
@@ -1910,6 +1910,12 @@ internal fun normalizeWhatsappNumber(raw: String): String? {
         digits.length == 12 && digits.startsWith("57") && digits[2] == '3' -> "+$digits"
         else -> null
     }
+}
+
+internal fun sanitizeColombianWhatsappInput(raw: String): String {
+    val digits = raw.filter(Char::isDigit)
+    return if (digits.length > 10 && digits.startsWith("57")) digits.drop(2).take(10)
+    else digits.take(10)
 }
 
 internal fun formatColombianWhatsappNumber(raw: String): String {
