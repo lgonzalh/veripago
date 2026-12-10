@@ -174,7 +174,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={user ? <Navigate to={homeForRole(user.role)} replace /> : <Landing onLogin={startLogin} />} />
         <Route path="/comercio/*" element={user?.role === 'COMERCIANTE'
-          ? <MerchantDashboard user={user} onUserChange={setUser} />
+          ? <MerchantDashboard user={user} />
           : user?.role === 'ADMINISTRADOR' ? <Navigate to="/admin" replace /> : <AccessGate user={user} openLogin={startLogin} />} />
         <Route path="/mi-cuenta/*" element={<Navigate to="/" replace />} />
         <Route path="/admin/*" element={user?.role === 'ADMINISTRADOR'
@@ -331,7 +331,7 @@ function PublicCheckout() {
     </div>
   </main>
 }
-function MerchantDashboard({ user, onUserChange }: { user: UserProfile; onUserChange: (user: UserProfile) => void }) {
+function MerchantDashboard({ user }: { user: UserProfile }) {
   const [tab, setTab] = useState<'cobrar' | 'pedidos' | 'links' | 'productos' | 'perfil' | 'about'>('cobrar')
   const [orders, setOrders] = useState<OrderRecord[]>([])
   const [links, setLinks] = useState<PaymentLink[]>([])
@@ -517,7 +517,7 @@ function MerchantDashboard({ user, onUserChange }: { user: UserProfile; onUserCh
     </section><section className="panel insight-panel"><div className="panel-heading"><span className="panel-heading-icon violet"><Bell size={20} /></span><div><h2>Así funciona tu cobro</h2><p>VeriPago acompaña cada paso.</p></div></div><div className="timeline"><div className="timeline-step done"><span><Check size={14} /></span><div><b>Armas el pedido</b><small>Agrega productos, cantidad y valor.</small></div></div><div className="timeline-step done"><span><QrCode size={14} /></span><div><b>El cliente transfiere</b><small>Escanea tu QR y paga directo a tu cuenta.</small></div></div><div className="timeline-step"><span><Bell size={14} /></span><div><b>VeriPago te avisa</b><small>Android verifica la notificación; la página actualiza y puede leer el cambio si el navegador lo permite.</small></div></div><div className="timeline-step"><span><Truck size={14} /></span><div><b>Entregas con confianza</b><small>Marca cada producto y cierra el pedido cuando termines.</small></div></div></div><div className="device-state"><span className="device-symbol"><Smartphone size={20} /></span><span><b>Lectura de pagos</b><small>La captura de avisos del banco requiere permiso en Android.</small></span><span className="device-offline"><i /> Solo Android</span></div><div className="qr-tip"><ShieldCheck size={18} /><span>El navegador no puede interceptar avisos de otras apps; aquí llegan los estados que Android sincroniza. Nunca pedimos claves bancarias.</span></div></section></div>}
     {tab === 'pedidos' && <OrderTable orders={filteredOrders} filter={filter} setFilter={setFilter} markItemDelivered={markItemDelivered} deliveryWorking={deliveryWorking} markDelivered={markDelivered} onRemoveOrder={removePendingOrder} exportEnabled />}
     {tab === 'productos' && <div className="catalog-workspace"><MerchantCatalogPanel user={user} products={products} onProductsChanged={setProducts} /><MerchantAdjustmentsPanel value={adjustments} onChange={setAdjustments} /></div>}
-    {tab === 'perfil' && <MerchantProfilePanel user={user} onUserChange={onUserChange} value={merchantSettings} onChange={(settings) => {
+    {tab === 'perfil' && <MerchantProfilePanel user={user} value={merchantSettings} onChange={(settings) => {
       setMerchantSettings(settings)
       setWalletDrafts((drafts) => {
         const next = { ...drafts }

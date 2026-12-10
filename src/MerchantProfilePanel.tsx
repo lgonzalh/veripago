@@ -3,7 +3,6 @@ import { Check, Upload } from 'lucide-react'
 import daviplataLogo from '../assets/logo_daviplata.png'
 import nequiLogo from '../assets/logo_nequi.png'
 import breBLogo from '../assets/logo_breb.png'
-import AccountProfileEditor from './AccountProfileEditor'
 import { formatMerchantWhatsapp, saveDefaultMerchantQr, saveMerchantQr, saveMerchantWhatsapp } from './lib/merchantProfile'
 import type { MerchantProfileSettings } from './lib/merchantProfile'
 import type { PaymentProvider, UserProfile } from './lib/types'
@@ -14,7 +13,7 @@ const providers: Array<{ id: 'NEQUI' | 'DAVIPLATA' | 'BRE_B'; name: string; logo
   { id: 'BRE_B', name: 'Bre-B', logo: breBLogo },
 ]
 
-export default function MerchantProfilePanel({ user, value, onChange, onUserChange }: { user: UserProfile; value: MerchantProfileSettings; onChange: (settings: MerchantProfileSettings) => void; onUserChange: (user: UserProfile) => void }) {
+export default function MerchantProfilePanel({ user, value, onChange }: { user: UserProfile; value: MerchantProfileSettings; onChange: (settings: MerchantProfileSettings) => void }) {
   const [phone, setPhone] = useState(formatMerchantWhatsapp(value.whatsappNumber))
   const [savingPhone, setSavingPhone] = useState(false)
   const [savingDefault, setSavingDefault] = useState(false)
@@ -58,7 +57,6 @@ export default function MerchantProfilePanel({ user, value, onChange, onUserChan
   return <div className="merchant-profile-layout">
     <section className="panel merchant-profile-card">
       <div className="merchant-profile-identity"><img src={user.photoUrl || '/favicon.ico'} alt="" /><div><b>{user.displayName}</b><small>{user.email}</small><span>{user.role === 'ADMINISTRADOR' ? 'Administrador' : 'Comerciante'} · Google</span></div></div>
-      <AccountProfileEditor user={user} onUserChange={onUserChange} />
     </section>
     <section className="panel merchant-profile-card">
       <div className="panel-heading"><span className="panel-heading-icon"><span className="wa-mark">◉</span></span><div><h2>WhatsApp del comercio</h2><p>Este número se comparte con tus clientes como contacto.</p></div></div>
