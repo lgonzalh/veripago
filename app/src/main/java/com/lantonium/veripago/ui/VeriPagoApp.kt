@@ -543,22 +543,7 @@ fun VeriPagoApp(activity: Activity) {
         bottomBar = {
             if (!loading && profile != null && currentRoute != "acerca" && !keyboardVisible) {
                 NavigationBar(containerColor = Color.White) {
-                    val entries = when (profile?.role) {
-                        "COMERCIANTE" -> listOf(
-                            "inicio" to "Cobrar",
-                            "estado" to "Escuchar",
-                            "pedidos" to "Pedidos",
-                            "catalogo" to "Productos",
-                            "perfil" to "Perfil",
-                        )
-                        "ADMINISTRADOR" -> listOf(
-                            "inicio" to "Resumen",
-                            "reglas" to "Reglas",
-                            "usuarios" to "Usuarios",
-                            "plataforma" to "Plataforma",
-                        )
-                        else -> emptyList()
-                    }
+                    val entries = bottomNavigationEntries(profile?.role)
                     entries.forEach { (route, label) ->
                         val selected = currentRoute == route
                         NavigationBarItem(
