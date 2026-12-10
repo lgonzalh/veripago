@@ -35,6 +35,7 @@ import { getDeliveredItemProgress } from './lib/delivery'
 import { parseNotification } from './lib/bankParser'
 import { parserWalletChoices, validateParserRulePatterns } from './lib/bankParserRuleConfig'
 import type { ParserWalletChoice } from './lib/bankParserRuleConfig'
+import { checkoutQrPreview } from './lib/checkoutQr'
 import { buildCustomerWhatsAppUrl, buildPaymentWhatsAppMessage } from './lib/whatsappShare'
 import { mobileVersionName, webBuildLabel } from './lib/version'
 import { newlyVerifiedOrders } from './lib/paymentAnnouncements'
@@ -343,7 +344,7 @@ function MerchantDashboard({ user, onUserChange }: { user: UserProfile; onUserCh
   const serverOrders = useRef<OrderRecord[] | null>(null)
   const [working, setWorking] = useState(false)
   const [deliveryWorking, setDeliveryWorking] = useState('')
-  const [qrModal, setQrModal] = useState<{ url: string; code: string; total: number; paymentProvider: PaymentProvider; paymentKeyLabel: string } | null>(null)
+  const [qrModal, setQrModal] = useState<{ url: string; code: string; total: number; paymentProvider: PaymentProvider; paymentKeyLabel: string; pending?: boolean; error?: string } | null>(null)
   const [title, setTitle] = useState('Pedido rápido')
   const [selectedProductId, setSelectedProductId] = useState('')
   const [cart, setCart] = useState<Array<{ productId: string; qty: number }>>([])
@@ -431,7 +432,21 @@ function MerchantDashboard({ user, onUserChange }: { user: UserProfile; onUserCh
   const createQrOrder = async () => {
     if (!db || !functions) { setError('Configura Firebase antes de crear pedidos.'); return }
     if (!checkoutItems.length) { setError('Agrega al menos un producto del catálogo y deja una cantidad mayor que cero.'); return }
+    const savedQr = selectedProvider === 'OTHER' ? undefined : merchantSettings.wallets[selectedProvider]
+    const previewUrl = checkoutQrPreview(selectedProvider, savedQr, walletDrafts[selectedProvider].qrImageUrl)
+    if (!previewUrl) {
+      setError('Configura y selecciona un QR bancario antes de mostrarlo al cliente.')
+      return
+    }
     setWorking(true); setError('')
+    setQrModal({
+      url: previewUrl,
+      code: 'Preparando pedido',
+      total,
+      paymentProvider: selectedProvider,
+      paymentKeyLabel: savedQr?.paymentKeyLabel ?? walletDrafts[selectedProvider].paymentKeyLabel,
+      pending: true,
+    })
     try {
       const currentLink = links.find((item) => item.defaultMode === 'IN_SITU_QR')
       const methods = await saveWalletMethods()
@@ -450,7 +465,11 @@ function MerchantDashboard({ user, onUserChange }: { user: UserProfile; onUserCh
       if (!qrSource) throw new Error('El QR seleccionado no está disponible. Vuelve a cargarlo en Perfil.')
       setQrModal({ url: qrSource, code: result.orderCode, total: result.totalAmount, paymentProvider: method.provider, paymentKeyLabel: method.paymentKeyLabel })
       await refresh()
-    } catch (e) { setError(errorText(e)) }
+    } catch (e) {
+      const message = errorText(e)
+      setError(message)
+      setQrModal((current) => current ? { ...current, pending: false, error: message } : null)
+    }
     finally { setWorking(false) }
   }
 
@@ -513,7 +532,7 @@ function MerchantDashboard({ user, onUserChange }: { user: UserProfile; onUserCh
       <div className="composer-total"><span>Total del pedido</span><b>{formatCOP(total)}</b></div>
       <div className="charge-wallet-choices">{walletProviders.slice(0, 3).map((wallet) => { const configured = walletDrafts[wallet.id].qrImageUrl !== '' || (wallet.id !== 'OTHER' && !!merchantSettings.wallets[wallet.id]); return <PaymentProviderChoice key={wallet.id} provider={wallet.id} selected={selectedProvider === wallet.id} onSelect={() => { if (configured) setSelectedProvider(wallet.id) }} disabled={!configured} logoOnly /> })}</div>
       <label className="field-label">WhatsApp del cliente<input inputMode="tel" value={customerWhatsapp} onChange={(event) => setCustomerWhatsapp(event.target.value.replace(/[^\d+ ]/g, '').slice(0, 20))} placeholder="300 000 00 00" /></label>
-      <div className="dual-actions"><button className="button button-primary" onClick={createQrOrder} disabled={working || !checkoutItems.length}><QrCode size={17} /> Mostrar QR</button><button className="button button-whatsapp" onClick={createShareLink} disabled={working || !checkoutItems.length}><span className="wa-mark">◉</span> Compartir por WhatsApp</button></div><p className="helper-line"><ShieldCheck size={14} /> Tu dinero llega directo a tu billetera. 0% comisión de VeriPago; Nequi, DaviPlata o Bre-B podrían cobrar la suya.</p>
+      <div className="dual-actions"><button className="button button-primary" onClick={createQrOrder} disabled={working || !checkoutItems.length} aria-haspopup="dialog"><QrCode size={17} /> {working ? 'Preparando QR…' : 'Mostrar QR'}</button><button className="button button-whatsapp" onClick={createShareLink} disabled={working || !checkoutItems.length}><span className="wa-mark">◉</span> Compartir por WhatsApp</button></div><p className="helper-line"><ShieldCheck size={14} /> Tu dinero llega directo a tu billetera. 0% comisión de VeriPago; Nequi, DaviPlata o Bre-B podrían cobrar la suya.</p>
     </section><section className="panel insight-panel"><div className="panel-heading"><span className="panel-heading-icon violet"><Bell size={20} /></span><div><h2>Así funciona tu cobro</h2><p>VeriPago acompaña cada paso.</p></div></div><div className="timeline"><div className="timeline-step done"><span><Check size={14} /></span><div><b>Armas el pedido</b><small>Agrega productos, cantidad y valor.</small></div></div><div className="timeline-step done"><span><QrCode size={14} /></span><div><b>El cliente transfiere</b><small>Escanea tu QR y paga directo a tu cuenta.</small></div></div><div className="timeline-step"><span><Bell size={14} /></span><div><b>VeriPago te avisa</b><small>Android verifica la notificación; la página actualiza y puede leer el cambio si el navegador lo permite.</small></div></div><div className="timeline-step"><span><Truck size={14} /></span><div><b>Entregas con confianza</b><small>Marca cada producto y cierra el pedido cuando termines.</small></div></div></div><div className="device-state"><span className="device-symbol"><Smartphone size={20} /></span><span><b>Lectura de pagos</b><small>La captura de avisos del banco requiere permiso en Android.</small></span><span className="device-offline"><i /> Solo Android</span></div><div className="qr-tip"><ShieldCheck size={18} /><span>El navegador no puede interceptar avisos de otras apps; aquí llegan los estados que Android sincroniza. Nunca pedimos claves bancarias.</span></div></section></div>}
     {tab === 'pedidos' && <OrderTable orders={filteredOrders} filter={filter} setFilter={setFilter} markItemDelivered={markItemDelivered} deliveryWorking={deliveryWorking} markDelivered={markDelivered} onRemoveOrder={removePendingOrder} exportEnabled />}
     {tab === 'productos' && <div className="catalog-workspace"><MerchantCatalogPanel user={user} products={products} onProductsChanged={setProducts} /><MerchantAdjustmentsPanel value={adjustments} onChange={setAdjustments} /></div>}
@@ -582,8 +601,8 @@ function OrderTable({ orders, filter, setFilter, markItemDelivered, deliveryWork
   })}</tbody></table></div> : <EmptyState title="Tus pedidos aparecerán aquí" body="Cuando empieces a cobrar, podrás seguir pagos y entregas en tiempo real." action={() => setFilter('')} />}</section>
 }
 
-function QrPaymentModal({ value, onClose }: { value: { url: string; code: string; total: number; paymentProvider: PaymentProvider; paymentKeyLabel: string }; onClose: () => void }) {
-  return <div className="modal-backdrop" onClick={onClose}><div className="qr-modal" onClick={(e) => e.stopPropagation()}><button className="modal-close" onClick={onClose}><X size={19} /></button><div className="eyebrow">COBRO EN MOSTRADOR</div><h2>Escanea y paga</h2><p>Pedido <b>{value.code}</b></p><div className="qr-modal-code">{value.url ? <img src={value.url} alt={`QR de ${walletProviders.find((item) => item.id === value.paymentProvider)?.label ?? 'pago'}`} /> : <div><QrCode size={80} /><small>Configura un QR bancario en VeriPago Web</small></div>}</div><div className="wallet-modal-method"><PaymentProviderLogo provider={value.paymentProvider} className="wallet-choice-logo" /><b>{walletProviders.find((item) => item.id === value.paymentProvider)?.label}</b>{value.paymentKeyLabel && <span>{value.paymentKeyLabel}</span>}</div><div className="qr-modal-total"><span>Total exacto</span><b>{formatCOP(value.total)}</b></div><div className="waiting-banner"><span className="spinner" /> Esperando confirmación del pago</div><button className="button button-outline button-full" onClick={onClose}>Listo</button></div></div>
+function QrPaymentModal({ value, onClose }: { value: { url: string; code: string; total: number; paymentProvider: PaymentProvider; paymentKeyLabel: string; pending?: boolean; error?: string }; onClose: () => void }) {
+  return <div className="modal-backdrop" onClick={onClose}><div className="qr-modal" role="dialog" aria-modal="true" aria-label="QR de cobro" onClick={(e) => e.stopPropagation()}><button className="modal-close" onClick={onClose} aria-label="Cerrar QR"><X size={19} /></button><div className="eyebrow">COBRO EN MOSTRADOR</div><h2>Escanea y paga</h2><p>Pedido <b>{value.code}</b></p><div className="qr-modal-code"><img src={value.url} alt={`QR de ${walletProviders.find((item) => item.id === value.paymentProvider)?.label ?? 'pago'}`} /></div><div className="wallet-modal-method"><PaymentProviderLogo provider={value.paymentProvider} className="wallet-choice-logo" /><b>{walletProviders.find((item) => item.id === value.paymentProvider)?.label}</b>{value.paymentKeyLabel && <span>{value.paymentKeyLabel}</span>}</div><div className="qr-modal-total"><span>Total exacto</span><b>{formatCOP(value.total)}</b></div>{value.error ? <div className="inline-error" role="alert">No se pudo preparar el pedido: {value.error}. No realices el pago; cierra el QR e intenta de nuevo.</div> : value.pending ? <div className="waiting-banner"><span className="spinner" /> Preparando el pedido para confirmar el pago…</div> : <div className="waiting-banner"><span className="spinner" /> Esperando confirmación del pago</div>}<button className="button button-outline button-full" onClick={onClose}>Listo</button></div></div>
 }
 
 function AdminDashboard({ user, onUserChange, onSelfRoleChange }: { user: UserProfile; onUserChange: (user: UserProfile) => void; onSelfRoleChange: (role: Role) => void }) {
