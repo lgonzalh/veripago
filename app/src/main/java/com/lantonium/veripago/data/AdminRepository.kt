@@ -51,7 +51,7 @@ class AdminRepository {
             val ordersRequest = async {
                 firestore.collection("orders")
                     .orderBy("createdAt", Query.Direction.DESCENDING)
-                    .get().await().documents.map { document ->
+                    .get().await().documents.filter { document -> document.getBoolean("isDeleted") != true }.map { document ->
                         AdminOrderItem(
                             id = document.id,
                             orderCode = document.getString("orderCode").orEmpty(),

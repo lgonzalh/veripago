@@ -293,6 +293,7 @@ class FirestoreSyncManager(private val database: VeriPagoDatabase) {
             createdAt = createdAt,
             updatedAt = (get("serverUpdatedAt") as? Timestamp)?.toDate()?.time ?: createdAt,
             deliveredItemIndexesJson = deliveredItemIndexesJson,
+            isDeleted = getBoolean("isDeleted") ?: false,
         )
     }
 

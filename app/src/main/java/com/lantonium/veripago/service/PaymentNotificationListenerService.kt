@@ -24,6 +24,9 @@ class PaymentNotificationListenerService : NotificationListenerService() {
         runCatching {
             ContextCompat.startForegroundService(this, Intent(this, PaymentMonitorService::class.java))
         }
+        // Revisit notifications still visible in the shade so a real event received while the
+        // listener was reconnecting is captured. Duplicate deliveries are guarded by postTime.
+        runCatching { activeNotifications?.forEach(::onNotificationPosted) }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -39,17 +42,28 @@ class PaymentNotificationListenerService : NotificationListenerService() {
 
         serviceScope.launch {
             val rules = AppGraph.database.bankRuleDao().getActive()
-            val rule = BankNotificationParser.matchingRule(text, sbn.packageName, rules) ?: return@launch
-            val match = AppGraph.payments.process(
-                merchantId = user.uid,
-                sourcePackage = sbn.packageName,
-                maskedText = maskSensitiveText(text),
-                text = text,
-                rule = rule,
-                receivedAt = sbn.postTime,
-            )
-            PendingSyncScheduler.request(this@PaymentNotificationListenerService)
-            if (match != null) voice?.announce(match.order.totalAmount, match.order.customerName)
+            val maskedText = maskSensitiveText(text)
+            val rule = BankNotificationParser.matchingRule(text, sbn.packageName, rules)
+            if (rule != null) {
+                val match = AppGraph.payments.process(
+                    merchantId = user.uid,
+                    sourcePackage = sbn.packageName,
+                    maskedText = maskedText,
+                    text = text,
+                    rule = rule,
+                    receivedAt = sbn.postTime,
+                )
+                PendingSyncScheduler.request(this@PaymentNotificationListenerService)
+                if (match != null) voice?.announce(match.order.totalAmount, match.order.customerName)
+            } else if (BankNotificationParser.matchingReviewRule(text, sbn.packageName, rules) != null) {
+                val captured = AppGraph.payments.captureForReview(
+                    merchantId = user.uid,
+                    sourcePackage = sbn.packageName,
+                    maskedText = maskedText,
+                    receivedAt = sbn.postTime,
+                )
+                if (captured) PendingSyncScheduler.request(this@PaymentNotificationListenerService)
+            }
         }
     }
 

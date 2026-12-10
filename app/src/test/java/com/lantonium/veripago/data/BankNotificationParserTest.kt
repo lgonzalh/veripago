@@ -86,6 +86,39 @@ class BankNotificationParserTest {
     }
 
     @Test
+    fun `recognizes real DaviPlata confirmation without inventing an amount`() {
+        val daviplata = rule().copy(
+            ruleId = "daviplata",
+            walletName = BankParserRuleConfig.DAVIPLATA,
+            androidPackage = BankParserRuleConfig.DAVIPLATA_PACKAGE,
+        )
+        val text = "DaviPlata · Transaccion exitosa: Recibiste Plata de otra entidad usando Llaves, consulta el detalle de tus movimientos desde el app DaviPlata."
+
+        assertSame(
+            daviplata,
+            BankNotificationParser.matchingReviewRule(text, BankParserRuleConfig.DAVIPLATA_PACKAGE, listOf(daviplata)),
+        )
+        assertNull(BankNotificationParser.parse(text, daviplata))
+        assertNull(
+            BankNotificationParser.matchingReviewRule(
+                "Compra exitosa con Tarjeta Nequi",
+                BankParserRuleConfig.NEQUI_PACKAGE,
+                listOf(rule()),
+            ),
+        )
+    }
+
+    @Test
+    fun `review hash is stable for the same unpriced notification`() {
+        val first = BankNotificationParser.reviewHash("com.davivienda.daviplataapp", 123_456L, "Transacción exitosa")
+        val retry = BankNotificationParser.reviewHash("com.davivienda.daviplataapp", 123_456L, "Transaccion exitosa")
+        val next = BankNotificationParser.reviewHash("com.davivienda.daviplataapp", 123_457L, "Transacción exitosa")
+
+        assertEquals(first, retry)
+        assertNotEquals(first, next)
+    }
+
+    @Test
     fun `idempotency keeps exact callbacks stable without merging nearby transfers`() {
         val first = BankNotificationParser.idempotencyHash("com.nequi", 50_000, 100_000, "Ana Pérez")
         val retry = BankNotificationParser.idempotencyHash("com.nequi", 50_000, 100_000, "Ana Perez")

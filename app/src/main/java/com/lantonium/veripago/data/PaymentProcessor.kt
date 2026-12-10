@@ -2,6 +2,7 @@ package com.lantonium.veripago.data
 
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.tasks.await
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -82,6 +83,46 @@ class PaymentProcessor(private val database: VeriPagoDatabase) {
         }
     }
 
+    suspend fun captureForReview(
+        merchantId: String,
+        sourcePackage: String,
+        maskedText: String,
+        receivedAt: Long,
+    ): Boolean {
+        val hash = BankNotificationParser.reviewHash(sourcePackage, receivedAt, maskedText)
+        return database.withTransaction {
+            val notificationId = database.notificationDao().insert(CapturedNotificationEntity(
+                idempotencyHash = hash,
+                merchantId = merchantId,
+                sourcePackage = sourcePackage,
+                rawTextMasked = maskedText,
+                extractedAmount = null,
+                extractedSender = "",
+                status = "NEEDS_REVIEW",
+                receivedAt = receivedAt,
+            ))
+            if (notificationId == -1L) return@withTransaction false
+            database.pendingSyncDao().enqueue(PendingSyncEntity(
+                operationId = "notification-$hash",
+                entityName = "payment_notifications",
+                entityId = hash,
+                payloadJson = JSONObject(mapOf(
+                    "merchantId" to merchantId,
+                    "deviceId" to android.os.Build.ID,
+                    "idempotencyHash" to hash,
+                    "sourcePackage" to sourcePackage,
+                    "rawTextMasked" to maskedText,
+                    "extractedSender" to "",
+                    "status" to "NEEDS_REVIEW",
+                    "receivedAt" to receivedAt,
+                    "syncedAt" to "SERVER_TIMESTAMP",
+                )).toString(),
+                createdAt = receivedAt,
+            ))
+            true
+        }
+    }
+
     suspend fun markDelivered(orderId: String) {
         val now = System.currentTimeMillis()
         database.withTransaction {
@@ -107,6 +148,12 @@ class PaymentProcessor(private val database: VeriPagoDatabase) {
                 createdAt = now,
             ))
         }
+    }
+
+    suspend fun removeOrder(orderId: String) {
+        val functions = FirebaseClients.functions ?: error("No hay conexión con el servicio de VeriPago.")
+        functions.getHttpsCallable("removeOrder").call(mapOf("orderId" to orderId)).await()
+        database.orderDao().markDeleted(orderId, System.currentTimeMillis())
     }
 
     suspend fun markItemDelivered(orderId: String, itemIndex: Int) {
